@@ -8,21 +8,21 @@ Choose [macOS](#install-on-macos) or [Ubuntu](#install-on-ubuntu), then [run you
 
 ### Install on macOS
 
-ServerKit 0.5.0 supports macOS 13 or later on Apple silicon and Intel. You'll need Apple's Command Line Tools and CMake 3.25 or newer. If needed, run `xcode-select --install` and finish the installer. With Homebrew, run `brew install cmake` to install CMake.
+ServerKit 0.5.1 supports macOS 13 or later on Apple silicon and Intel. You'll need Apple's Command Line Tools and CMake 3.25 or newer. If needed, run `xcode-select --install` and finish the installer. With Homebrew, run `brew install cmake` to install CMake.
 
-From the [0.5.0 release assets](https://github.com/baanmagnificatapps/serverkit/releases/tag/v0.5.0), download `serverkit-0.5.0-macOS-XCFrameworks.zip` and its matching `.zip.sha256` file into Downloads. Verify the ZIP and extract the SDK.
+From the [0.5.1 release assets](https://github.com/baanmagnificatapps/serverkit/releases/tag/v0.5.1), download `serverkit-0.5.1-macOS-XCFrameworks.zip` and its matching `.zip.sha256` file into Downloads. Verify the ZIP and extract the SDK.
 
 ```sh
 cd "$HOME/Downloads"
-archive=serverkit-0.5.0-macOS-XCFrameworks.zip
+archive=serverkit-0.5.1-macOS-XCFrameworks.zip
 shasum -a 256 -c "$archive.sha256" &&
-  ditto -x -k "$archive" "$HOME/.local/serverkit/0.5.0"
+  ditto -x -k "$archive" "$HOME/.local/serverkit/0.5.1"
 ```
 
 After the checksum reports `OK` and extraction finishes, add the CLI to your current shell.
 
 ```sh
-export PATH="$HOME/.local/serverkit/0.5.0/serverkit/bin:$PATH"
+export PATH="$HOME/.local/serverkit/0.5.1/serverkit/bin:$PATH"
 ```
 
 For new Terminal windows, add that same `export` line to `~/.zshrc` if you use zsh. The ZIP also includes [XCFrameworks for Xcode projects](docs/releases.md#macos-13-or-later).
