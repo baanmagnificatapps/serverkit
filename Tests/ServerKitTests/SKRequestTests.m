@@ -86,6 +86,25 @@
     XCTAssertNil(cached);
 }
 
+- (void)testWireHeadersSupportFastEnumerationAfterParsing {
+    NSDictionary *headers;
+    @autoreleasepool {
+        SKHTTPRequestParser *parser = [[SKHTTPRequestParser alloc]
+            initWithLimits:(SKHTTPRequestParserLimits){8192, 8256, 32768, 100, 128, 8192}
+            allowedMethods:[NSSet setWithObject:@"GET"] remoteAddress:@"127.0.0.1"];
+        NSData *wire = [@"GET / HTTP/1.1\r\nhOsT: example.org\r\nX-Test: ok\r\n\r\n"
+            dataUsingEncoding:NSUTF8StringEncoding];
+        [parser consumeBytes:wire.bytes length:wire.length];
+        headers = parser.requestHead.headers;
+    }
+
+    NSMutableDictionary *seen = [NSMutableDictionary dictionary];
+    for (NSString *key in headers) {
+        seen[key] = headers[key];
+    }
+    XCTAssertEqualObjects(seen, (@{@"Host": @"example.org", @"X-Test": @"ok"}));
+}
+
 - (void)testWireHeadersShareValuesAcrossConcurrentLookupsAndEnumeration {
     NSDictionary *headers;
     @autoreleasepool {

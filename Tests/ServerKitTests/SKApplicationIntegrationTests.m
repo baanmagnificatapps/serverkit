@@ -296,6 +296,8 @@
     __block NSData *responseData = nil;
     __block NSHTTPURLResponse *httpResponse = nil;
 #ifdef __linux__
+    // Tests supply their own headers. GNUstep's shared cookie store requires gdnc.
+    request.HTTPShouldHandleCookies = NO;
     request.timeoutInterval = 4;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
         NSURLResponse *response = nil;

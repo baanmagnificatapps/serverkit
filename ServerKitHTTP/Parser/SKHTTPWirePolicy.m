@@ -128,6 +128,12 @@ BOOL SKHTTPHeaderTokenListContains(NSString *value, NSString *token) {
 
 - (id)objectForKey:(id)key { return [[self materialized] objectForKey:key]; }
 - (NSEnumerator *)keyEnumerator { return [[self materialized] keyEnumerator]; }
+// GNUstep requires dictionary subclasses to implement fast enumeration explicitly.
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)state
+                                  objects:(id __unsafe_unretained [])objects
+                                    count:(NSUInteger)count {
+    return [[self materialized] countByEnumeratingWithState:state objects:objects count:count];
+}
 @end
 
 NSDictionary *SKTakeHTTPHeaders(sk_parser *parser) {
