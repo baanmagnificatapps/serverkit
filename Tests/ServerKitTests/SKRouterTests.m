@@ -2,6 +2,10 @@
 #import "SKPathSecurityTestCases.h"
 #import <ServerKit/ServerKit.h>
 
+@interface SKRequest (RouterTests)
+- (void)sk_prepareParametersForRoute:(SKRoute *)route query:(NSString *)query;
+@end
+
 @interface SKRouterTests : XCTestCase
 @end
 
@@ -44,6 +48,39 @@
     XCTAssertNotNil(route);
     XCTAssertEqualObjects(params[@"id"], @"42");
     XCTAssertEqualObjects(params[@"postId"], @"7");
+}
+
+- (void)testMatchedParametersAgreeAcrossDirectFrozenAndLazyReads {
+    NSArray *cases = @[
+        @[@"/:name", @"/a", @{@"name": @"a"}],
+        @[@"files/:file/download/", @"/files/caf%C3%A9/download", @{@"file": @"caf%C3%A9"}],
+        @[@"/:id/posts", @"/42/posts/", @{@"id": @"42"}],
+        @[@"/:first/:last", @"/a/b%20c/", @{@"first": @"a", @"last": @"b%20c"}],
+        @[@"/a/:x/b/c/:y/:z/end", @"/a/1/b/c/long/3/end/", @{@"x": @"1", @"y": @"long", @"z": @"3"}],
+        @[@"/:id/other/:id", @"/first/other/last", @{@"id": @"last"}]
+    ];
+    for (NSArray *item in cases) {
+        SKRoute *route = [self routeWithPattern:item[0]];
+        NSString *path = item[1];
+        NSDictionary *expected = item[2];
+        NSMutableDictionary *params = [@{@"old": @"value"} mutableCopy];
+        XCTAssertTrue([route matchesPath:path parameters:params]);
+        XCTAssertEqualObjects(params, expected);
+
+        SKRouter *router = [SKRouter new];
+        [router addRoute:route];
+        [router freeze];
+        [params removeAllObjects];
+        XCTAssertEqual([router routeForMethod:@"GET" path:path parameters:params], route);
+        XCTAssertEqualObjects(params, expected);
+
+        SKRequest *request = [[SKRequest alloc] initWithMethod:@"GET" path:path pathParameters:@{}];
+        [request sk_prepareParametersForRoute:route query:@""];
+        NSDictionary *first = request.pathParameters;
+        XCTAssertEqualObjects(first, expected);
+        XCTAssertFalse([first isKindOfClass:[NSMutableDictionary class]]);
+        XCTAssertEqual(request.pathParameters, first);
+    }
 }
 
 - (void)testNoMatchReturnsNil {

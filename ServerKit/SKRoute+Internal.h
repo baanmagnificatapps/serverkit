@@ -2,7 +2,10 @@
 
 typedef void (^SKPathCapture)(NSString *path, const char *bytes, NSMutableDictionary *parameters);
 
+typedef NSDictionary *(^SKRequestPathCapture)(NSString *path);
+
 @interface SKRoute ()
+@property (nonatomic, copy) SKRequestPathCapture requestPathCapture;
 @property (nonatomic, copy) SKPathCapture pathCapture;
 @property (nonatomic, copy) NSArray<NSString *> *patternSegments;
 @property (nonatomic, assign) NSUInteger parameterCount;

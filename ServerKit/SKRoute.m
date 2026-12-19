@@ -33,6 +33,70 @@ static void SKCapture(void *ctx, size_t ordinal, size_t offset, size_t length) {
         [captures->path substringWithRange:NSMakeRange(offset, length)];
 }
 
+// Each gap spans the literal text and separators before a parameter.
+// The final entry is the suffix after the last value. Matched wire paths
+// are ASCII with a leading slash, so byte offsets are also NSString indexes.
+static NSData *SKParameterGaps(NSArray<NSString *> *segments, NSUInteger count) {
+    NSMutableData *storage = [NSMutableData dataWithLength:(count + 1) * sizeof(NSUInteger)];
+    NSUInteger *gaps = storage.mutableBytes;
+    NSUInteger gap = 1, index = 0;
+    for (NSString *segment in segments) {
+        if ([segment hasPrefix:@":"]) {
+            gaps[index++] = gap;
+            gap = 1;
+        } else {
+            gap += segment.length + 1;
+        }
+    }
+    gaps[count] = gap - 1;
+    return [storage copy];
+}
+
+static NSUInteger SKPathEnd(NSString *path, const char *bytes) {
+    NSUInteger end = path.length;
+    return end - ((bytes ? bytes[end - 1] : [path characterAtIndex:end - 1]) == '/');
+}
+
+// The common cases can build an immutable dictionary directly. Retained
+// requests keep only the capture data, never the route's handler or middleware.
+static SKRequestPathCapture SKMakePathCapture(NSArray<NSString *> *keys, NSData *widths) {
+    const NSUInteger *gaps = widths.bytes;
+    NSUInteger count = keys.count, start = gaps[0], suffix = gaps[count];
+    if (count == 1) {
+        NSString *key = keys.firstObject;
+        return ^NSDictionary *(NSString *path) {
+            NSUInteger end = SKPathEnd(path, NULL) - suffix;
+            return @{key: [path substringWithRange:NSMakeRange(start, end - start)]};
+        };
+    }
+    if (count == 2 && ![keys.firstObject isEqualToString:keys.lastObject]) {
+        NSString *first = keys.firstObject, *last = keys.lastObject;
+        NSUInteger between = gaps[1];
+        return ^NSDictionary *(NSString *path) {
+            const char *wire = path.UTF8String;
+            NSUInteger split = start + strcspn(wire + start, "/");
+            NSUInteger next = split + between;
+            NSUInteger end = SKPathEnd(path, wire) - suffix;
+            return @{first: [path substringWithRange:NSMakeRange(start, split - start)],
+                     last: [path substringWithRange:NSMakeRange(next, end - next)]};
+        };
+    }
+    // Ordered insertion preserves last-value-wins for repeated names.
+    return ^NSDictionary *(NSString *path) {
+        NSMutableDictionary *values = [NSMutableDictionary dictionaryWithCapacity:count];
+        const NSUInteger *skip = widths.bytes;
+        const char *wire = path.UTF8String;
+        NSUInteger end = SKPathEnd(path, wire) - suffix;
+        NSUInteger offset = 0;
+        for (NSUInteger i = 0; i < count; i++) {
+            NSUInteger begin = offset + skip[i];
+            offset = i + 1 == count ? end : begin + strcspn(wire + begin, "/");
+            values[keys[i]] = [path substringWithRange:NSMakeRange(begin, offset - begin)];
+        }
+        return [values copy];
+    };
+}
+
 @implementation SKRoute {
     NSData *_patternBytes;
 }
@@ -97,6 +161,7 @@ static void SKCapture(void *ctx, size_t ordinal, size_t offset, size_t length) {
     if (_parameterCount) {
         // Retained requests must not keep the route handler or middleware alive.
         NSArray *keys = [names copy];
+        _requestPathCapture = SKMakePathCapture(keys, SKParameterGaps(_patternSegments, _parameterCount));
         NSData *patternData = _patternBytes;
         _pathCapture = ^(NSString *path, const char *bytes, NSMutableDictionary *parameters) {
             SKCaptures captures = {keys, path, parameters};

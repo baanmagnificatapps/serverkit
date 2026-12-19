@@ -1,0 +1,15 @@
+pattern,round,ns_op
+/hello/:name,1,3068.39
+/hello/:name,2,3015.93
+/hello/:name,3,2942.72
+/hello/:name,4,3091.10
+/hello/:name,5,2952.65
+/hello/:name,6,3194.80
+/hello/:name,7,2932.00
+/users/:id/items/:name,1,3769.19
+/users/:id/items/:name,2,3506.17
+/users/:id/items/:name,3,3458.51
+/users/:id/items/:name,4,3492.36
+/users/:id/items/:name,5,3857.78
+/users/:id/items/:name,6,3381.37
+/users/:id/items/:name,7,3482.84

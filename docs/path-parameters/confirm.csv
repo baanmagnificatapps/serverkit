@@ -1,0 +1,17 @@
+round,build,path,connections,req_s,p99_ms,http_errors,socket_errors
+3,original,/hello/bench,50,8272.59,12.99,0,0
+3,optimized,/hello/bench,50,8168.36,12.61,0,0
+3,optimized,/hello/bench,200,7222.74,49.43,0,0
+3,original,/hello/bench,200,7161.39,43.84,0,0
+4,optimized,/hello/bench,50,8396.95,12.69,0,0
+4,original,/hello/bench,50,8150.08,12.99,0,0
+4,original,/hello/bench,200,6972.36,46.38,0,0
+4,optimized,/hello/bench,200,6655.43,46.9,0,0
+5,original,/hello/bench,50,8023.67,13.82,0,0
+5,optimized,/hello/bench,50,7642.99,14.24,0,0
+5,optimized,/hello/bench,200,7043.52,45.18,0,0
+5,original,/hello/bench,200,6718.10,44.57,0,0
+6,optimized,/hello/bench,50,7913.20,13.23,0,0
+6,original,/hello/bench,50,7940.15,13.51,0,0
+6,original,/hello/bench,200,6848.83,47.42,0,0
+6,optimized,/hello/bench,200,6941.82,45.87,0,0

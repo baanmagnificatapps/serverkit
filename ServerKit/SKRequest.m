@@ -42,7 +42,7 @@ static NSDictionary *SKQueryParameters(NSString *query) {
 
 {
     NSData *_storedBody;
-    SKPathCapture _pathCapture;
+    SKRequestPathCapture _pathCapture;
     NSString *_rawQuery;
     NSDictionary *_pathParameters, *_queryParameters, *_cookies;
     id _jsonBody;
@@ -157,8 +157,8 @@ static NSDictionary *SKQueryParameters(NSString *query) {
 
 // Called before publication to middleware. Retain only immutable inputs.
 - (void)sk_prepareParametersForRoute:(SKRoute *)route query:(NSString *)query {
-    if (route.pathCapture) {
-        _pathCapture = route.pathCapture;
+    _pathCapture = route.requestPathCapture;
+    if (_pathCapture) {
         _pathParameters = nil;
     }
     if (query.length) {
@@ -171,9 +171,7 @@ static NSDictionary *SKQueryParameters(NSString *query) {
     if (!_pathCapture) return _pathParameters;
     @synchronized (self) {
         if (!_pathParameters) {
-            NSMutableDictionary *values = [NSMutableDictionary dictionary];
-            _pathCapture(_path, _path.UTF8String, values);
-            _pathParameters = [values copy];
+            _pathParameters = _pathCapture(_path);
         }
         return _pathParameters;
     }
