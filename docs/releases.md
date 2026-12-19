@@ -71,34 +71,54 @@ source for reproducibility. Development checkouts can share a version number.
 
 ## Publish a release
 
-1. Update the root project version and commit the change. Check out the reviewed
-   commit on main and confirm CI passed.
-2. Test the release locally from the repository root. The script checks the tag,
-   builds a Release SDK and tests generated apps against the relocated archive.
-   It writes the tested archive and checksum to the output directory.
+Choose the next stable version and merge the changes you want to ship into
+`main`. Wait for CI to pass. Use **one** of the following entry points.
 
-   ```sh
-   bash scripts/release-sdk.sh v0.5.0 build/packages
-   ```
+### From a terminal
 
-3. Create and push the matching tag when ready to publish.
+Run from a ServerKit checkout with Git, Bash, Python 3 and push access to
+`origin`. For example, to release 0.6.0, preview the changes first if desired.
 
-   ```sh
-   git tag -a v0.5.0 -m "ServerKit 0.5.0"
-   git push origin refs/tags/v0.5.0
-   ```
+```sh
+./release.sh --dry-run 0.6.0
+./release.sh 0.6.0
+```
 
-The [workflow](../.github/workflows/linux.yml) runs Linux CI including
-PostgreSQL, tests both release SDKs, verifies checksums and publishes a GitHub
-Release with a Linux x86_64 SDK archive, a universal macOS XCFramework ZIP
-and their checksums. The workflow downloads the published assets and compares
-them with the tested packages. It records the result in Git notes.
+The script fetches the latest `origin/main` and uses a temporary worktree.
+Local commits, staged files and edits stay in your checkout. To bring a clean
+local `main` up to date after publication, run `git pull --ff-only` on it.
+
+### From GitHub
+
+Open [Actions → Release ServerKit](https://github.com/baanmagnificatapps/serverkit/actions/workflows/release.yml),
+choose **Run workflow**, select `main`, and enter the version without a leading
+`v`. The workflow uses the repository token. Repository rules must allow the
+workflow to push to `main` and create release tags.
+
+### What happens next
+
+Both paths use [release.sh](../release.sh). The version must be newer than
+the one in CMake. The script updates CMake and the installation examples,
+commits the changes and pushes `main` and the annotated `vX.Y.Z` tag together.
+A rejected push leaves both remote references unchanged.
+
+The local command returns after the push. Check [Actions](https://github.com/baanmagnificatapps/serverkit/actions)
+for publication status. A tag push starts the [build workflow](../.github/workflows/linux.yml)
+automatically. The GitHub button calls the same build workflow directly.
+Ordinary branch pushes, pull requests and manual runs of **ServerKit CI and
+releases** run CI without publishing.
+
+Linux CI runs the PostgreSQL integration tests. Both platforms test the
+SDKs at the tagged commit. Once both pass, the workflow publishes the Linux
+x86_64 SDK, universal macOS XCFramework ZIP and SHA-256 files. It downloads
+the assets again and compares them with the tested builds. Ubuntu APT signing
+and publication remain a separate step.
+
+If a build fails after the push, the commit and tag remain. For a transient
+failure, re-run the failed jobs in Actions. Use a newer version if code changes
+are needed. To read the recorded result over Git, substitute your release tag.
 
 ```sh
 git fetch origin refs/notes/serverkit-releases:refs/notes/serverkit-releases
-git notes --ref=serverkit-releases show 'v0.5.0^{commit}'
+git notes --ref=serverkit-releases show 'v0.6.0^{commit}'
 ```
-
-Only tag pushes matching the project version can publish. Branch pushes,
-pull requests and manual runs only run CI. For a transient failure, rerun
-the failed jobs. Give changed code a new version and tag.

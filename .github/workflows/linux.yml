@@ -1,5 +1,18 @@
 name: ServerKit CI and releases
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      release_tag:
+        required: true
+        type: string
+      release_sha:
+        required: true
+        type: string
+env:
+  RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
 permissions:
   contents: read
 jobs:
@@ -18,6 +31,10 @@ jobs:
           --health-timeout 3s --health-retries 12
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_sha || github.sha }}
+      - name: Test release preparation against a local Git remote
+        run: bash scripts/test-release.sh
       - run: docker build -t serverkit-toolchain -f toolchain/Dockerfile .
       - name: Build, run runtime checks and test the installed SDK
         run: |
@@ -25,24 +42,26 @@ jobs:
             -e SERVERKIT_POSTGRES_INTEGRATION_DATABASE_URL=postgresql://postgres:ci-only@127.0.0.1:5432/serverkit_integration_test \
             serverkit-toolchain bash scripts/test-linux.sh
       - name: Package and test the Linux SDK
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        if: (inputs.release_tag != '' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')))
         run: |
           mkdir dist
           docker run --rm -v "$PWD:/src:ro" -v "$PWD/dist:/dist" \
-            serverkit-toolchain bash scripts/release-sdk.sh "$GITHUB_REF_NAME" /dist
+            serverkit-toolchain bash scripts/release-sdk.sh "$RELEASE_TAG" /dist
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        if: (inputs.release_tag != '' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')))
         with:
           name: sdk-linux
           path: dist/
           if-no-files-found: error
 
   macos:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: (inputs.release_tag != '' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')))
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - run: bash scripts/release-sdk.sh "$GITHUB_REF_NAME" dist
+        with:
+          ref: ${{ inputs.release_sha || github.sha }}
+      - run: bash scripts/release-sdk.sh "$RELEASE_TAG" dist
       - uses: actions/upload-artifact@v4
         with:
           name: sdk-macos
@@ -51,14 +70,20 @@ jobs:
 
   release:
     needs: [linux, macos]
-    if: always() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: always() && (inputs.release_tag != '' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')))
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_sha || github.sha }}
       - name: Require both tested packages
         run: test "${{ needs.linux.result }}/${{ needs.macos.result }}" = success/success
+      - name: Check that the tag still points to the tested commit
+        run: |
+          git fetch --no-tags origin "refs/tags/$RELEASE_TAG"
+          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$(git rev-parse HEAD)"
       - uses: actions/download-artifact@v4
         with:
           pattern: sdk-*
@@ -70,22 +95,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
+          version="${RELEASE_TAG#v}"
           linux="serverkit-$version-Linux-x86_64.tar.gz"
           mac="serverkit-$version-macOS-XCFrameworks.zip"
           sha256sum -c "$linux.sha256" "$mac.sha256"
           assets=("$linux" "$linux.sha256" "$mac" "$mac.sha256")
-          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+          if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
               --verify-tag --title "ServerKit $version" \
-              --notes "Universal macOS XCFrameworks (Apple silicon and Intel) and the Linux x86_64 SDK. See the [installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/releases.md) and [benchmarks](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md#benchmarks)." \
+              --notes "Universal macOS XCFrameworks (Apple silicon and Intel) and the Linux x86_64 SDK. See the [installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/docs/releases.md) and [benchmarks](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/README.md#benchmarks)." \
               "${assets[@]}"
           fi
-          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir downloaded
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir downloaded
           for asset in "${assets[@]}"; do cmp "$asset" "downloaded/$asset"; done
           cd downloaded
           sha256sum -c "$linux.sha256" "$mac.sha256"
-          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease \
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease \
             --jq '.isDraft or .isPrerelease' | grep -qx false
           cat "$linux.sha256" "$mac.sha256" > "$RUNNER_TEMP/checksums"
       - name: Record release status and verified checksums for Git clients
@@ -103,7 +128,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           {
-            echo "$GITHUB_REF_NAME $RESULT (Linux $LINUX, macOS $MACOS)"
+            echo "$RELEASE_TAG $RESULT (Linux $LINUX, macOS $MACOS)"
             echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
             if [[ "$RESULT" == success ]]; then cat "$RUNNER_TEMP/checksums"; fi
           } | git notes --ref="$ref" append -F - HEAD
