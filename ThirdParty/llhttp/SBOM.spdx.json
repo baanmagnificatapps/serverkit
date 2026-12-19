@@ -1,0 +1,45 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "ServerKit llhttp dependency",
+  "documentNamespace": "https://serverkit.invalid/spdx/llhttp-v9.4.3-0e81579",
+  "creationInfo": {
+    "created": "2026-10-02T00:00:00Z",
+    "creators": ["Tool: ServerKit dependency review"]
+  },
+  "packages": [
+    {
+      "name": "llhttp",
+      "SPDXID": "SPDXRef-Package-llhttp",
+      "versionInfo": "9.4.3",
+      "downloadLocation": "https://github.com/nodejs/llhttp/archive/refs/tags/release/v9.4.3.tar.gz",
+      "filesAnalyzed": false,
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "copyrightText": "Copyright Fedor Indutny, 2018.",
+      "supplier": "Organization: Node.js llhttp contributors",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:github/nodejs/llhttp@release/v9.4.3"
+        }
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "1eb813c7437b31a87496a1cd3ed79f00746720f5e7e29c79b42c02cb69f36c39"
+        }
+      ],
+      "comment": "Unmodified generated C sources (include/llhttp.h, src/api.c, src/http.c, src/llhttp.c) compiled into the private llhttp static archive linked with ServerKitHTTP. File hashes are recorded in ThirdParty/llhttp/SERVERKIT-PROVENANCE.md."
+    }
+  ],
+  "relationships": [
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-llhttp"
+    }
+  ]
+}

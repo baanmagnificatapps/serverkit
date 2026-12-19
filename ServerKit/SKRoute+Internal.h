@@ -1,0 +1,16 @@
+#import "SKRoute.h"
+
+typedef void (^SKPathCapture)(NSString *path, const char *bytes, NSMutableDictionary *parameters);
+
+@interface SKRoute ()
+@property (nonatomic, copy) SKPathCapture pathCapture;
+@property (nonatomic, copy) NSArray<NSString *> *patternSegments;
+@property (nonatomic, assign) NSUInteger parameterCount;
+@property (nonatomic, copy) NSString *builderName;
+- (NSComparisonResult)compareForRouting:(SKRoute *)other;
+- (BOOL)matchesValidatedBytes:(const char *)bytes;
+- (void)capturePath:(NSString *)path bytes:(const char *)bytes
+         parameters:(NSMutableDictionary<NSString *, NSString *> *)parameters;
+@end
+
+NSString *SKFormatRoutes(NSArray<SKRoute *> *http, NSArray<SKRoute *> *webSockets, NSArray *middleware);

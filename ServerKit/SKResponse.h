@@ -1,0 +1,87 @@
+#import <Foundation/Foundation.h>
+
+@class SKCookie;
+
+NS_ASSUME_NONNULL_BEGIN
+
+typedef NS_ENUM(NSInteger, SKHTTPStatusCode) {
+    SKHTTPStatusOK = 200,
+    SKHTTPStatusFound = 302,
+    SKHTTPStatusBadRequest = 400,
+    SKHTTPStatusUnauthorized = 401,
+    SKHTTPStatusForbidden = 403,
+    SKHTTPStatusNotFound = 404,
+    SKHTTPStatusPayloadTooLarge = 413,
+    SKHTTPStatusMisdirectedRequest = 421,
+    SKHTTPStatusTooManyRequests = 429,
+    SKHTTPStatusInternalServerError = 500,
+    SKHTTPStatusServiceUnavailable = 503
+};
+
+FOUNDATION_EXPORT NSString * const SKHTTPHeaderCacheControl;
+FOUNDATION_EXPORT NSString * const SKHTTPHeaderLocation;
+
+FOUNDATION_EXPORT NSString * const SKHTTPCacheControlNoStore;
+
+FOUNDATION_EXPORT NSString * const SKHTTPContentTypeHTMLUTF8;
+FOUNDATION_EXPORT NSString * const SKHTTPContentTypeJSONUTF8;
+FOUNDATION_EXPORT NSString * const SKHTTPContentTypeTextPlainUTF8;
+
+/// An HTTP response produced by a route handler.
+@interface SKResponse : NSObject
+
+@property (nonatomic, assign, readonly) NSInteger statusCode;
+@property (nonatomic, copy, readonly) NSString *contentType;
+@property (nonatomic, copy, readonly) NSDictionary<NSString *, NSString *> *headers;
+/// Serialized Set-Cookie field values. Kept separate because Set-Cookie cannot
+/// be safely combined and may occur more than once.
+@property (nonatomic, copy, readonly) NSArray<NSString *> *setCookieHeaderValues;
+@property (nonatomic, copy, readonly) NSData *body;
+
+/// A 200 plain-text response.
++ (instancetype)text:(NSString *)text;
+
+/// A plain-text response with an explicit status code.
++ (instancetype)text:(NSString *)text status:(NSInteger)status;
+
+/// A 200 HTML response.
++ (instancetype)html:(NSString *)html;
+
+/// An HTML response with an explicit status code.
++ (instancetype)html:(NSString *)html status:(NSInteger)status;
+
+/// An HTML response with an explicit status code and additional headers.
++ (instancetype)html:(NSString *)html
+              status:(NSInteger)status
+             headers:(NSDictionary<NSString *, NSString *> *)headers;
+
+/// A 200 JSON response serialized from `object`.
++ (instancetype)json:(id)object;
+
+/// A JSON response with an explicit status code.
++ (instancetype)json:(id)object status:(NSInteger)status;
+
+/// Builds a response from raw body bytes. `contentType` is a full media type
+/// such as @"text/plain; charset=utf-8". It may be empty only for statuses
+/// that carry no body (1xx, 204, 304); then no Content-Type is sent.
++ (instancetype)responseWithStatus:(NSInteger)status
+                              body:(NSData *)body
+                       contentType:(NSString *)contentType;
+
+/// Builds a response with additional headers. Reserved framing headers such as
+/// Content-Length and Connection are managed by ServerKit.
++ (instancetype)responseWithStatus:(NSInteger)status
+                              body:(NSData *)body
+                       contentType:(NSString *)contentType
+                           headers:(NSDictionary<NSString *, NSString *> *)headers;
+
+/// Returns a response copy with an additional Set-Cookie field. SKCookie uses
+/// Secure, HttpOnly, SameSite=Strict, Path=/, and host-only scope by default.
+- (instancetype)responseBySettingCookie:(SKCookie *)cookie;
+
+/// Returns a response copy that expires a secure Path=/ cookie.
+- (instancetype)responseByDeletingCookieNamed:(NSString *)name;
+
+@end
+
+NS_ASSUME_NONNULL_END

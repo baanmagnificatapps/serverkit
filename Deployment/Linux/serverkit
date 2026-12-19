@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+set -euo pipefail
+prefix="$(cd "$(dirname "$0")/.." && pwd -P)"
+command="${1:-help}"
+if (( $# )); then shift; fi
+case "$command" in
+  --version) echo "ServerKit @PROJECT_VERSION@"; exit 0 ;;
+  new)
+    modules=""
+    if [[ $# == 3 && $2 == --modules ]]; then
+      modules=$3
+      [[ $modules =~ ^(postgres|viewkit|mcp)(,(postgres|viewkit|mcp))*$ ]] || exit 64
+      set -- "$1"
+    fi
+    [[ $# == 1 && "$1" =~ ^[A-Za-z][A-Za-z0-9_]*$ ]] || { echo 'Expected a new application name' >&2; exit 64; }
+    mkdir "$1"
+    cp -R "$prefix/share/serverkit/Template/." "$1/"
+    printf 'set(SERVERKIT_MODULES "%s" CACHE STRING "ServerKit modules")\n' "${modules//,/;}" > "$1/modules.cmake"
+    mkdir -p "$1/Database/Migrations"
+    printf 'build/\n.env\n' > "$1/.gitignore"
+    exit 0 ;;
+  test|build|run|routes|db:migrate) ;;
+  *) echo 'serverkit --version | new NAME [--modules postgres,mcp,viewkit] | build | test | run | routes | db:migrate'; exit 64 ;;
+esac
+[[ -f CMakeLists.txt && -f main.m ]] || { echo 'Run inside a CMake ServerKit application' >&2; exit 64; }
+if [[ $command == test ]]; then
+  [[ "${SERVERKIT_ENV:-}" != production ]] || { echo 'Refusing production tests' >&2; exit 64; }
+  export SERVERKIT_ENV=test
+fi
+export CC="${CC:-clang}" OBJC="${OBJC:-clang}"
+build_target() {
+  cmake -S . -B build -DServerKit_DIR="$prefix/lib/cmake/ServerKit" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON &&
+    cmake --build build --target "$1"
+}
+case "$command" in
+  test)
+    build_target app-tests
+    exec ctest --test-dir build --output-on-failure --no-tests=error ;;
+  routes)
+    # Keep normal build progress out of the table. Preserve compiler errors.
+    if ! output=$(build_target app); then
+      printf '%s\n' "$output" >&2
+      exit 1
+    fi
+    # Older generated entry points ignore unknown commands. Port zero makes
+    # those templates fail validation instead of starting a server.
+    SERVERKIT_PORT=0 ./build/app routes || {
+      status=$?
+      if [[ $status == 64 ]]; then
+        echo 'Update main.m to handle routes before port validation (see the developer guide).' >&2
+      fi
+      exit "$status"
+    }
+    exit 0 ;;
+esac
+build_target app
+case "$command" in
+  run) exec ./build/app "$@" ;;
+  db:migrate) exec ./build/app db:migrate "$@" ;;
+esac

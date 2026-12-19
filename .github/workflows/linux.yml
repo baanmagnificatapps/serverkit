@@ -1,0 +1,110 @@
+name: ServerKit CI and releases
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: serverkit_integration_test
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 3s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t serverkit-toolchain -f toolchain/Dockerfile .
+      - name: Build, run runtime checks and test the installed SDK
+        run: |
+          docker run --rm --network host -v "$PWD:/src:ro" \
+            -e SERVERKIT_POSTGRES_INTEGRATION_DATABASE_URL=postgresql://postgres:ci-only@127.0.0.1:5432/serverkit_integration_test \
+            serverkit-toolchain bash scripts/test-linux.sh
+      - name: Package and test the Linux SDK
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        run: |
+          mkdir dist
+          docker run --rm -v "$PWD:/src:ro" -v "$PWD/dist:/dist" \
+            serverkit-toolchain bash scripts/release-sdk.sh "$GITHUB_REF_NAME" /dist
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: sdk-linux
+          path: dist/
+          if-no-files-found: error
+
+  macos:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/release-sdk.sh "$GITHUB_REF_NAME" dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdk-macos
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    needs: [linux, macos]
+    if: always() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require both tested packages
+        run: test "${{ needs.linux.result }}/${{ needs.macos.result }}" = success/success
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sdk-*
+          merge-multiple: true
+          path: dist
+      - name: Verify archives, publish and check the uploaded files
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          linux="serverkit-$version-Linux-x86_64.tar.gz"
+          mac="serverkit-$version-macOS-XCFrameworks.zip"
+          sha256sum -c "$linux.sha256" "$mac.sha256"
+          assets=("$linux" "$linux.sha256" "$mac" "$mac.sha256")
+          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+              --verify-tag --title "ServerKit $version" \
+              --notes "Universal macOS XCFrameworks (Apple silicon and Intel) and the Linux x86_64 SDK. See the [installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/releases.md) and [benchmarks](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md#benchmarks)." \
+              "${assets[@]}"
+          fi
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir downloaded
+          for asset in "${assets[@]}"; do cmp "$asset" "downloaded/$asset"; done
+          cd downloaded
+          sha256sum -c "$linux.sha256" "$mac.sha256"
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease \
+            --jq '.isDraft or .isPrerelease' | grep -qx false
+          cat "$linux.sha256" "$mac.sha256" > "$RUNNER_TEMP/checksums"
+      - name: Record release status and verified checksums for Git clients
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+          LINUX: ${{ needs.linux.result }}
+          MACOS: ${{ needs.macos.result }}
+        run: |
+          set -euo pipefail
+          ref=refs/notes/serverkit-releases
+          if git ls-remote --exit-code origin "$ref" >/dev/null; then
+            git fetch origin "$ref:$ref"
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          {
+            echo "$GITHUB_REF_NAME $RESULT (Linux $LINUX, macOS $MACOS)"
+            echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            if [[ "$RESULT" == success ]]; then cat "$RUNNER_TEMP/checksums"; fi
+          } | git notes --ref="$ref" append -F - HEAD
+          git push origin "$ref"

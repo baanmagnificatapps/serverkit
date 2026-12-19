@@ -1,0 +1,7 @@
+GET /s HTTP/1.1
+Host: x
+Upgrade: websocket
+Connection: upgrade
+Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==
+Sec-WebSocket-Version: 8
+

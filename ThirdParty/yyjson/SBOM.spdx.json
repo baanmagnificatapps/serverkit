@@ -1,0 +1,47 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "ServerKit yyjson dependency",
+  "documentNamespace": "https://serverkit.invalid/spdx/yyjson-0.13.0-138b4a7",
+  "creationInfo": {
+    "created": "2026-12-18T05:10:00Z",
+    "creators": [
+      "Tool: OpenAI Codex"
+    ]
+  },
+  "packages": [
+    {
+      "name": "yyjson",
+      "SPDXID": "SPDXRef-Package-yyjson",
+      "versionInfo": "0.13.0",
+      "downloadLocation": "https://codeload.github.com/ibireme/yyjson/tar.gz/138b4a7e757426bbbaa11ca37f257ce8d8489007",
+      "filesAnalyzed": false,
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "copyrightText": "Copyright (c) 2020 YaoYuan <ibireme@gmail.com>",
+      "supplier": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:github/ibireme/yyjson@0.13.0"
+        }
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "a0f3be1fd7b7c64edc9d8041d861999b99afabb45c40d86ceb21444d3103c01a"
+        }
+      ],
+      "comment": "Unmodified src/yyjson.c and src/yyjson.h compiled into ServerKitCore. See THIRD_PARTY_NOTICES.md for file hashes."
+    }
+  ],
+  "relationships": [
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-yyjson"
+    }
+  ]
+}

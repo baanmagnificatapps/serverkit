@@ -1,0 +1,23 @@
+[Unit]
+Description=ServerKit application
+After=network.target
+
+[Service]
+User=serverkit
+Group=serverkit
+WorkingDirectory=/srv/serverkit/current
+EnvironmentFile=/etc/serverkit/app.env
+Environment=SERVERKIT_ENV=production
+ExecStart=/srv/serverkit/current/build/app
+Restart=on-failure
+KillMode=mixed
+TimeoutStopSec=60
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+StateDirectory=serverkit
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
