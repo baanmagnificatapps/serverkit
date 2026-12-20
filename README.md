@@ -4,7 +4,17 @@ serverkit is an Objective-C web framework for building websites and JSON APIs. Y
 
 ## Installation
 
-Choose [macOS](#install-on-macos) or [Ubuntu](#install-on-ubuntu), then [run your first app](#run-your-first-app). If you already have ServerKit, jump to the [routing example](#basic-routing-setup) or [benchmarks](#benchmarks).
+On macOS 13 or later, install Apple's Command Line Tools and CMake 3.25 or newer first. On Ubuntu 24.04 LTS, enable Universe and install `curl` and `ca-certificates`. Run the same command on either platform.
+
+```sh
+curl -fsSL https://serverkit.baanmagnificatapps.com/install.sh | bash
+```
+
+On macOS, the [installer](install.sh) verifies the latest stable SDK, installs it under `~/.local/serverkit` and updates your zsh or Bash login profile. Open a new terminal or run the printed `export` command. On Ubuntu, it uses sudo to register the signed repository and install ServerKit and its dependencies with APT.
+
+[Run your first app](#run-your-first-app) or choose a specific release by replacing `| bash` with `| bash -s -- --version 0.5.1`. To install manually, follow the [macOS](#install-on-macos) or [Ubuntu](#install-on-ubuntu) instructions below.
+
+## Manual installation
 
 ### Install on macOS
 
