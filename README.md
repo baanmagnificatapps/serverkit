@@ -30,27 +30,27 @@ curl -fsSL https://serverkit.baanmagnificatapps.com/install.sh | bash
 
 On macOS, the [installer](install.sh) verifies the latest stable SDK, installs it under `~/.local/serverkit` and updates your zsh or Bash login profile. Open a new terminal or run the printed `export` command. On Ubuntu, it uses sudo to register the signed repository and install ServerKit and its dependencies with APT.
 
-[Run your first app](#run-your-first-app) or choose a specific release by replacing `| bash` with `| bash -s -- --version 0.5.2`. To install manually, follow the [macOS](#install-on-macos) or [Ubuntu](#install-on-ubuntu) instructions below.
+[Run your first app](#run-your-first-app) or choose a specific release by replacing `| bash` with `| bash -s -- --version 0.6.0`. To install manually, follow the [macOS](#install-on-macos) or [Ubuntu](#install-on-ubuntu) instructions below.
 
 ## Manual installation
 
 ### Install on macOS
 
-ServerKit 0.5.2 supports macOS 13 or later on Apple silicon and Intel. You'll need Apple's Command Line Tools and CMake 3.25 or newer. If needed, run `xcode-select --install` and finish the installer. With Homebrew, run `brew install cmake` to install CMake.
+ServerKit 0.6.0 supports macOS 13 or later on Apple silicon and Intel. You'll need Apple's Command Line Tools and CMake 3.25 or newer. If needed, run `xcode-select --install` and finish the installer. With Homebrew, run `brew install cmake` to install CMake.
 
-From the [0.5.2 release assets](https://github.com/baanmagnificatapps/serverkit/releases/tag/v0.5.2), download `serverkit-0.5.2-macOS-XCFrameworks.zip` and its matching `.zip.sha256` file into Downloads. Verify the ZIP and extract the SDK.
+From the [0.6.0 release assets](https://github.com/baanmagnificatapps/serverkit/releases/tag/v0.6.0), download `serverkit-0.6.0-macOS-XCFrameworks.zip` and its matching `.zip.sha256` file into Downloads. Verify the ZIP and extract the SDK.
 
 ```sh
 cd "$HOME/Downloads"
-archive=serverkit-0.5.2-macOS-XCFrameworks.zip
+archive=serverkit-0.6.0-macOS-XCFrameworks.zip
 shasum -a 256 -c "$archive.sha256" &&
-  ditto -x -k "$archive" "$HOME/.local/serverkit/0.5.2"
+  ditto -x -k "$archive" "$HOME/.local/serverkit/0.6.0"
 ```
 
 After the checksum reports `OK` and extraction finishes, add the CLI to your current shell.
 
 ```sh
-export PATH="$HOME/.local/serverkit/0.5.2/serverkit/bin:$PATH"
+export PATH="$HOME/.local/serverkit/0.6.0/serverkit/bin:$PATH"
 ```
 
 For new Terminal windows, add that same `export` line to `~/.zshrc` if you use zsh. The ZIP also includes [XCFrameworks for Xcode projects](docs/releases.md#macos-13-or-later).

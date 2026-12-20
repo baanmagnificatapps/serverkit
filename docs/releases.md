@@ -14,7 +14,7 @@ For your first app, follow the [macOS quick start](../README.md#install-on-macos
 GitHub Releases hosts the SDK archives and checksums. The [signed APT repository](https://serverkit.baanmagnificatapps.com/) serves Ubuntu 24.04 AMD64 and ARM64 packages. Maintainers publish the Debian packages separately.
 
 For a manual install, download the archive for your platform and its adjacent `.sha256` file from
-[GitHub Releases](https://github.com/baanmagnificatapps/serverkit/releases/tag/v0.5.2).
+[GitHub Releases](https://github.com/baanmagnificatapps/serverkit/releases/tag/v0.6.0).
 Run the commands below from the download directory.
 
 ### macOS 13 or later
@@ -23,9 +23,9 @@ The ZIP contains universal static XCFrameworks for Apple silicon and Intel,
 plus the command-line tools and CMake SDK.
 
 ```sh
-archive=serverkit-0.5.2-macOS-XCFrameworks.zip
+archive=serverkit-0.6.0-macOS-XCFrameworks.zip
 shasum -a 256 -c "$archive.sha256" &&
-  ditto -x -k "$archive" "$HOME/.local/serverkit/0.5.2"
+  ditto -x -k "$archive" "$HOME/.local/serverkit/0.6.0"
 ```
 
 In Xcode, add `ServerKitCore.xcframework`, `ServerKitHTTP.xcframework` and
@@ -43,16 +43,16 @@ need DatabaseKit.
 Install the [GNUstep toolchain](linux.md) first. The SDK targets Ubuntu 24.04.
 
 ```sh
-archive=serverkit-0.5.2-Linux-x86_64.tar.gz
+archive=serverkit-0.6.0-Linux-x86_64.tar.gz
 sha256sum -c "$archive.sha256" &&
-  mkdir -p "$HOME/.local/serverkit/0.5.2" &&
-  tar -xzf "$archive" -C "$HOME/.local/serverkit/0.5.2"
+  mkdir -p "$HOME/.local/serverkit/0.6.0" &&
+  tar -xzf "$archive" -C "$HOME/.local/serverkit/0.6.0"
 ```
 
 ### Command-line tools for manual archive installs
 
 ```sh
-export PATH="$HOME/.local/serverkit/0.5.2/serverkit/bin:$PATH"
+export PATH="$HOME/.local/serverkit/0.6.0/serverkit/bin:$PATH"
 serverkit --version
 ```
 
@@ -61,7 +61,7 @@ in their CMakeLists.txt. Existing apps can opt in by replacing their unversioned
 lookup with a pin such as
 
 ```cmake
-find_package(ServerKit 0.5.2 EXACT CONFIG REQUIRED)
+find_package(ServerKit 0.6.0 EXACT CONFIG REQUIRED)
 ```
 
 To upgrade, select the new SDK on PATH, update the pin, then run
