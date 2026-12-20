@@ -72,6 +72,47 @@ static NSString *SKLogEscapedResponseValue(NSString *value);
     return [self responseBySettingCookie:[SKCookie deletionCookieWithName:name]];
 }
 
++ (instancetype)created:(id)object {
+    return [self json:object status:201];
+}
+
++ (instancetype)noContent {
+    return [self responseWithStatus:204 body:NSData.data contentType:@""];
+}
+
++ (instancetype)redirectTo:(NSString *)location {
+    return [self responseWithStatus:302 body:NSData.data contentType:SKHTTPContentTypeTextPlainUTF8
+                              headers:@{SKHTTPHeaderLocation: location}];
+}
+
++ (instancetype)badRequest:(NSString *)message {
+    return [self text:message status:400];
+}
+
++ (instancetype)unauthorized {
+    return [self text:@"Unauthorized" status:401];
+}
+
++ (instancetype)forbidden {
+    return [self text:@"Forbidden" status:403];
+}
+
++ (instancetype)notFound {
+    return [self text:@"Not Found" status:404];
+}
+
++ (instancetype)conflict:(NSString *)message {
+    return [self text:message status:409];
+}
+
++ (instancetype)unprocessableEntity:(id)errors {
+    return [self json:errors status:422];
+}
+
++ (instancetype)internalServerError {
+    return [self text:@"Internal Server Error" status:500];
+}
+
 + (instancetype)text:(NSString *)text {
     return [self text:text status:SKHTTPStatusOK];
 }

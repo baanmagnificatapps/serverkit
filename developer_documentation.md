@@ -4,6 +4,32 @@
 
 Follow the [macOS SDK](README.md#install-on-macos) or [Ubuntu APT](README.md#install-on-ubuntu) instructions. Then [create and run a starter app](README.md#run-your-first-app) to try the greeting route and run the tests. For a source build on Linux, see the [Linux build guide](docs/linux.md).
 
+## Your application object
+
+This complete `main.m` serves one route. The generated project adds a root greeting and a JSON echo route.
+
+```objc
+#import <ServerKit/ServerKit.h>
+
+int main(void)
+{
+    @autoreleasepool {
+        SKApplication *app = [SKApplication new];
+
+        [app get:@"/hello/:name" asyncHandler:^(SKRequest *request, SKRouteCompletion finish) {
+            NSString *name = request.params[@"name"];
+            finish([SKResponse json:@{@"hello": name}]);
+        }];
+
+        return [app run];
+    }
+}
+```
+
+Set properties and register middleware, controllers and inline handlers before `[app run]`. For example, set `app.port = 8080;` to change the default of 3000. The `SERVERKIT_PORT` environment variable takes precedence. Use `[app use:middleware]` to register an object conforming to `SKMiddleware`.
+
+An optional `app.delegate` conforms to `SKApplicationDelegate`. Each serving process sends `applicationDidFinishLaunching:` after opening the listener and `applicationWillTerminate:` on graceful shutdown. The app retains the delegate. Keep any reference back to the app weak. Use the [worker hooks](#per-process-setup) for setup before requests arrive.
+
 ## Create an application with optional modules
 
 The following example creates a separate app with PostgreSQL and ViewKit.
@@ -18,7 +44,7 @@ serverkit run
 
 Omit `--modules` for a core app or choose a comma-separated subset of
 `postgres`, `viewkit` and `mcp`. The SDK links ServerKit statically.
-The template places the entry point in `main.m`, routes in `Sources/Routes.m`
+The template places the entry point and routes in `main.m`
 and tests under `Tests/`. Put additional implementation files in `Sources/`.
 Use `serverkit db:migrate` with the postgres module for SQL migrations.
 
@@ -95,7 +121,7 @@ methods on those objects directly.
 | --- | --- | --- |
 | Model | Maps rows and owns the SQL for one table or read shape | `DBKModel` or `DBKPersistableModel` |
 | Middleware | Runs before an action and can stop the request | `SKMiddleware` |
-| Controller | Declares its routes and turns requests into responses | `SKRouteBuilder` |
+| Controller | Declares its routes and turns requests into responses | `SKController` |
 
 ServerKit does not require a base class for any of these objects. The rest of
 this section builds one small API with them:
@@ -107,7 +133,7 @@ this section builds one small API with them:
 | `POST /api/v1/posts` | Bearer token |
 | `GET /api/v1/posts/:postID` | Bearer token |
 
-The example uses this layout:
+The example uses this layout under `Sources/`:
 
 ```text
 Controllers/
@@ -120,10 +146,7 @@ Models/
     User.h/.m
 ```
 
-Generated app and test targets compile the `Controllers` and `Models`
-directories automatically. Keep middleware in one of those directories, or add
-your own directory to both targets. A class that is missing from the test target
-fails at link time.
+The application and test targets both compile every `.m` file beneath `Sources/`.
 
 The example's tables are:
 
@@ -465,8 +488,8 @@ NS_ASSUME_NONNULL_END
 
 ### Controllers are objects
 
-A controller conforms to `SKRouteBuilder`, so its routes sit beside the actions
-that serve them. Each action takes an `SKRequest` and returns an `SKResponse`:
+A controller conforms to `SKController`, so its routes sit beside the actions
+that serve them. Here each async handler passes its helper method’s response to its completion:
 
 `Controllers/PostsController.h`
 
@@ -479,7 +502,7 @@ that serve them. Each action takes an `SKRequest` and returns an `SKResponse`:
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface PostsController : NSObject <SKRouteBuilder>
+@interface PostsController : NSObject <SKController>
 
 - (instancetype)initWithDatabase:(id<DBKDeadlineDatabase>)database
                   authentication:(AuthenticationMiddleware *)authentication NS_DESIGNATED_INITIALIZER;
@@ -523,7 +546,7 @@ NS_ASSUME_NONNULL_END
     return self;
 }
 
-- (void)registerRoutesOnApplication:(SKApplication *)app {
+- (void)registerRoutes:(SKApplication *)app {
     [app registerRoutesWithPrefix:@"/api/v1"
                        middleware:@[ self.authentication ]
                            routes:^(SKRouteGroup *routes) {
@@ -554,7 +577,7 @@ NS_ASSUME_NONNULL_END
 }
 
 - (SKResponse *)show:(SKRequest *)request {
-    NSString *postID = request.pathParameters[@"postID"];
+    NSString *postID = request.params[@"postID"];
     if ([[NSUUID alloc] initWithUUIDString:postID] == nil) {
         return [self notFoundResponse];
     }
@@ -615,9 +638,9 @@ A controller with no dependencies needs no custom initializer:
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface HealthController : NSObject <SKRouteBuilder>
+@interface HealthController : NSObject <SKController>
 
-- (SKResponse *)show:(SKRequest *)request;
+- (void)show:(SKRequest *)request completion:(SKRouteCompletion)finish;
 
 @end
 
@@ -631,14 +654,12 @@ NS_ASSUME_NONNULL_END
 
 @implementation HealthController
 
-- (void)registerRoutesOnApplication:(SKApplication *)app {
-    [app get:@"/health" asyncHandler:^(SKRequest *request, SKRouteCompletion completion) {
-        completion([self show:request]);
-    }];
+- (void)registerRoutes:(SKApplication *)app {
+    [app get:@"/health" target:self action:@selector(show:completion:)];
 }
 
-- (SKResponse *)show:(SKRequest *)request {
-    return [SKResponse json:@{ @"status": @"ok" }];
+- (void)show:(SKRequest *)request completion:(SKRouteCompletion)finish {
+    finish([SKResponse json:@{@"status": @"ok"}]);
 }
 
 @end
@@ -646,9 +667,7 @@ NS_ASSUME_NONNULL_END
 
 Follow these rules for controllers:
 
-- Have each route block call its action directly, as in
-  `completion([self show:request]);`. The compiler then checks the call, which
-  it cannot do for a selector stored in a route table.
+- Target actions return `void` and receive a request and a completion block. ServerKit checks the method shape at registration and retains the target. Both styles use the same asynchronous middleware.
 - Capture `self` strongly in route blocks. The application keeps those blocks,
   and they keep the controller alive after registration.
 - Treat controller properties as read-only after `init`. One instance serves
@@ -671,30 +690,30 @@ thread while PostgreSQL works. Set the pool size to match
 
 ### Setting up routes
 
-Build the objects in `main.m` and register each controller before calling
-`listenOnPort:`. Passing the same middleware instance to each controller means
-that every protected route shares one authentication path:
-
-`main.m`
+Create the database and middleware once per process in `main.m`. Pass them to the controllers that need them. Import PostgresKit and the controller and middleware headers in your app.
 
 ```objc
-PGKConnectionPool *database = [[PGKConnectionPool alloc] initWithConnectionString:databaseURL
-                                                               maximumConnections:8];
-database.checkoutTimeout = 1.0;
+SKApplication *app = [SKApplication new];
+app.port = 8080;
+
+PGKConnectionPool *database = [PGKConnectionPool poolFromEnvironment];
+if (!database) {
+    NSLog(@"Set SERVERKIT_DATABASE_URL");
+    return 64;
+}
 app.database = database;
 [app manageResource:database];
 
 AuthenticationMiddleware *authentication = [[AuthenticationMiddleware alloc] initWithDatabase:database];
-NSArray<id<SKRouteBuilder>> *controllers = @[
-    [[HealthController alloc] init],
-    [[PostsController alloc] initWithDatabase:database authentication:authentication]
-];
-for (id<SKRouteBuilder> controller in controllers) {
-    [app registerRoutesFromBuilder:controller];
-}
+PostsController *posts = [[PostsController alloc] initWithDatabase:database authentication:authentication];
 
-[app listenOnPort:8080];
+[app registerController:[HealthController new]];
+[app registerController:posts];
+
+return [app run];
 ```
+
+This example requires `SERVERKIT_DATABASE_URL`. The pool opens connections on demand. If the variable is missing, `poolFromEnvironment` returns nil. For an app that requires a database, validate the setting before constructing dependent objects. For tests you can inject an `SKMockDatabase` instead.
 
 Middleware runs in this order for a request to `GET /api/v1/posts`:
 
@@ -732,8 +751,8 @@ requests still pass through the real router, middleware, and controller:
 - (SKApplication *)applicationWithDatabase:(SKMockDatabase *)database {
     AuthenticationMiddleware *authentication = [[AuthenticationMiddleware alloc] initWithDatabase:database];
     PostsController *controller = [[PostsController alloc] initWithDatabase:database authentication:authentication];
-    SKApplication *app = [SKApplication application];
-    [app registerRoutesFromBuilder:controller];
+    SKApplication *app = [SKApplication new];
+    [app registerController:controller];
     return app;
 }
 
@@ -834,7 +853,7 @@ NS_ASSUME_NONNULL_END
 ```
 
 Subclasses keep the same protocols, for example
-`@interface PostsController : ApplicationController <SKRouteBuilder>` and
+`@interface PostsController : ApplicationController <SKController>` and
 `@interface Post : ApplicationRecord <DBKPersistableModel>`.
 
 ## Application Tests
@@ -842,7 +861,7 @@ Subclasses keep the same protocols, for example
 Run `serverkit test` from the project root. CMake builds the app sources
 and tests with ServerKitTesting and the SDK's XCTest-compatible test runner.
 CTest runs each suite with `SERVERKIT_ENV=test`. The CLI refuses to run
-tests from a production environment. A typical test is:
+tests from a production environment. In generated tests, use `SKApplication *app = [SKApplication testApplication];` to run the real `main.m` configuration. The SDK captures the app at `[app run]` and skips the listener. Setup code still executes, so use test dependencies. To test one route in isolation, build a separate app:
 
 ```objc
 #import <XCTest/XCTest.h>
@@ -851,10 +870,10 @@ tests from a production environment. A typical test is:
 
 - (void)testUserRoute
 {
-    SKApplication *app = [SKApplication application];
+    SKApplication *app = [SKApplication new];
     [app get:@"/users/:id"
         asyncHandler:^(SKRequest *request, SKRouteCompletion completion) {
-            completion([SKResponse json:@{ @"id": request.pathParameters[@"id"] }]);
+            completion([SKResponse json:@{ @"id": request.params[@"id"] }]);
         }];
 
     SKTestResponse *response = [app GET:@"/users/123"];
@@ -932,22 +951,16 @@ if (databaseURL == nil) {
 }
 ```
 
-Use `configureForEnvironment:` before startup:
+Read the environment directly from the app. Production defaults are applied at initialization, before your own settings.
 
 ```objc
-[app configureForEnvironment:^(SKEnvironment *environment, SKConfiguration *configuration) {
-    if (environment.isDevelopment) {
-        configuration.logRequestHeaders = YES;
-        configuration.logRequestBody = YES;
-    } else if (environment.isTest) {
-        configuration.logRequests = NO;
-        configuration.maxConcurrentRequests = 1;
-    } else if (environment.isProduction) {
-        [configuration applyProductionDefaults];
-        configuration.allowedHosts = [NSSet setWithObject:@"example.com"];
-        configuration.trustedProxyAddresses = [NSSet setWithObject:@"127.0.0.1"];
-    }
-}];
+if (app.environment.isDevelopment) {
+    app.configuration.logRequestHeaders = YES;
+} else if (app.environment.isTest) {
+    app.configuration.logRequests = NO;
+} else if (app.environment.isProduction) {
+    app.configuration.trustedProxyAddresses = [NSSet setWithObject:@"127.0.0.1"];
+}
 ```
 
 Production startup fails before opening the listener when `allowedHosts` is
@@ -971,24 +984,13 @@ PUT     /files/:id    block            streaming  RequestLog -> RequireLogin
 WS      /events       block            upgrade    -
 ```
 
-The handler column identifies the class passed to `registerRoutesFromBuilder:`.
+The handler column identifies the class passed to `registerController:` or `registerRoutesFromBuilder:`.
 Directly registered blocks have no controller name and appear as `block`.
 HTTP middleware appears in execution order, including global, group and route
 entries. Static files are served by middleware. WebSocket upgrades have their
 own origin and upgrade checks outside the HTTP middleware pipeline.
 
-For apps generated before this command was added, reinstall the SDK and add
-the following branch in `main.m` before port validation or startup. Include
-`<stdio.h>` and use your app's usual route registration code.
-
-```objc
-if (argc > 1 && [@(argv[1]) isEqual:@"routes"]) {
-    SKApplication *app = [SKApplication application];
-    RegisterRoutes(app);
-    fputs(app.routeListing.UTF8String, stdout);
-    return 0;
-}
-```
+The SDK handles route inspection before port and host validation. Keep startup work lazy because `main.m` still constructs the objects. To upgrade an older app, generate a fresh project with the same modules, move your routes into its `main.m` or controllers and bring over your sources, tests and migrations. Keep the new build configuration and review any custom build settings.
 
 **Migration from registration order.** For a given method, fewer parameters
 win. When counts tie, a literal wins at the first position where one pattern
@@ -1004,63 +1006,7 @@ middleware from a parameterized sibling.
 
 ### Registering routes
 
-Register routes before calling `listenOnPort:`. ServerKit's preferred
-application structure is a dedicated class conforming to `SKRouteBuilder`.
-Generated projects call `RegisterRoutes(app)` in `Sources/Routes.m`.
-Use `registerRoutesFromBuilder:` there to delegate to controllers. A controller can also conform to `SKRouteBuilder` and declare
-its own routes, as shown in [Application Structure](#application-structure).
-
-```objc
-@interface AppRouteBuilder : NSObject <SKRouteBuilder>
-
-- (instancetype)initWithAuthenticationController:
-        (AuthenticationController *)authenticationController
-        authorizationMiddleware:
-        (AuthenticationMiddleware *)authorizationMiddleware;
-
-@end
-```
-
-Store the injected controllers and middleware, then implement the protocol:
-
-```objc
-- (void)registerRoutesOnApplication:(SKApplication *)app {
-    [app registerRoutesWithPrefix:@"/api/v1/auth"
-                      middleware:@[]
-                          routes:^(SKRouteGroup *routes) {
-        [routes post:@"/sign-in" asyncHandler:^(SKRequest *request,
-                                                  SKRouteCompletion completion) {
-            completion([self.authenticationController signIn:request]);
-        }];
-    }];
-
-    [app registerRoutesWithPrefix:@"/api/v1"
-                      middleware:@[self.authorizationMiddleware]
-                          routes:^(SKRouteGroup *routes) {
-        [routes get:@"/profile" asyncHandler:^(SKRequest *request,
-                                                 SKRouteCompletion completion) {
-            completion([SKResponse json:@{ @"authenticated": @YES }]);
-        }];
-    }];
-}
-```
-
-Construct dependencies in `main.m`, give them to the builder, and ask the
-application to register it:
-
-```objc
-AppRouteBuilder *routeBuilder =
-    [[AppRouteBuilder alloc]
-        initWithAuthenticationController:authenticationController
-        authorizationMiddleware:authorizationMiddleware];
-
-[app registerRoutesFromBuilder:routeBuilder];
-```
-
-The application does not retain the builder after registration. Keep database
-pools and other app-owned resources managed by `SKApplication`; inject
-controllers and middleware into the builder rather than constructing hidden
-shared state inside it.
+Register inline routes in `main.m` or send `registerController:` to the app. See [Controllers are objects](#controllers-are-objects) for both target actions and route groups. Existing objects conforming to `SKRouteBuilder`, including the MCP adapter, still use `registerRoutesFromBuilder:`.
 
 Direct methods use the same asynchronous completion contract:
 
@@ -1084,7 +1030,7 @@ Path parameters use `:name` segments:
 
 ```objc
 [app get:@"/hello/:name" asyncHandler:^(SKRequest *request, SKRouteCompletion completion) {
-    NSString *name = request.pathParameters[@"name"] ?: @"there";
+    NSString *name = request.params[@"name"] ?: @"there";
     completion([SKResponse json:@{ @"message": [NSString stringWithFormat:@"Hello %@", name] }]);
 }];
 ```
@@ -1093,7 +1039,7 @@ Query parameters are available on `request.queryParameters`:
 
 ```objc
 [app get:@"/search" asyncHandler:^(SKRequest *request, SKRouteCompletion completion) {
-    NSString *query = request.queryParameters[@"q"] ?: @"";
+    NSString *query = request.query[@"q"] ?: @"";
     completion([SKResponse json:@{ @"query": query }]);
 }];
 ```
@@ -1325,7 +1271,7 @@ PGKAsyncConnectionPool *database =
 
 [app get:@"/users/:id"
  asyncHandler:^(SKRequest *request, SKRouteCompletion completion) {
-    NSString *userID = request.pathParameters[@"id"] ?: @"";
+    NSString *userID = request.params[@"id"] ?: @"";
     [database execute:@"SELECT id, display_name FROM app.users WHERE id = $1"
             parameters:@[userID]
               deadline:request.deadline
@@ -1577,7 +1523,7 @@ support require a separate response-streaming implementation.
 
 ServerKit supports HTTP/1.1 WebSocket upgrades through the same application and
 configuration used for normal routes. Register every WebSocket route before
-calling `listenOnPort:`.
+calling `run`.
 
 The short form accepts every handshake that matches the route:
 
@@ -1956,15 +1902,25 @@ of this ServerKit release.
 
 ## Responses
 
-Common response helpers:
+Choose one response per request and pass it to the completion. These are independent examples.
 
 ```objc
-return [SKResponse text:@"ok"];
-return [SKResponse text:@"not found" status:SKHTTPStatusNotFound];
-return [SKResponse html:@"<h1>Welcome</h1>"];
-return [SKResponse json:@{ @"ok": @YES }];
-return [SKResponse json:@{ @"created": @YES } status:201];
+finish([SKResponse text:@"ok"]);
+finish([SKResponse html:@"<h1>Welcome</h1>"]);
+finish([SKResponse json:@{@"ok": @YES}]);
+finish([SKResponse created:@{@"id": @42}]);
+finish([SKResponse noContent]);
+finish([SKResponse redirectTo:@"/login"]);
+finish([SKResponse badRequest:@"Email is required"]);
+finish([SKResponse unauthorized]);
+finish([SKResponse forbidden]);
+finish([SKResponse notFound]);
+finish([SKResponse conflict:@"Email already registered"]);
+finish([SKResponse unprocessableEntity:@{@"email": @"Invalid"}]);
+finish([SKResponse internalServerError]);
 ```
+
+`request.params` and `request.query` expose path and query parameters. `request.json` gives the top-level JSON dictionary or nil. Use `request.jsonBody` for other JSON types.
 
 ServerKit exposes common status codes, header names, cache directives, and UTF-8
 content types so applications do not need to repeat fragile string literals:
@@ -2433,10 +2389,11 @@ uvicorn deploy, and ServerKit supports the same model:
 
 ```objc
 app.configuration.workerCount = 4;   // or SERVERKIT_WORKERS=4 in the environment
-[app listenOnPort:port];
+app.port = port;
+return [app run];
 ```
 
-With a worker count above 1, `-listenOnPort:` makes the process a
+With a worker count above 1, `run` calls `listenOnPort:`, which makes the process a
 **supervisor**:
 
 1. It runs the `onSupervisorStart:` handlers.
@@ -2635,7 +2592,7 @@ parameters.
 
 ```objc
 DBKResult *result = [database execute:@"SELECT id, title FROM posts WHERE id = $1::bigint"
-                           parameters:@[ request.pathParameters[@"id"] ?: @"" ]
+                           parameters:@[ request.params[@"id"] ?: @"" ]
                              deadline:request.deadline
                                 error:&error];
 ```

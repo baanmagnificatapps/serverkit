@@ -36,6 +36,11 @@ static void PGKDispose(void *item) {
     sk_pool *_pool;
 }
 
++ (instancetype)poolFromEnvironment {
+    NSString *url = NSProcessInfo.processInfo.environment[@"SERVERKIT_DATABASE_URL"];
+    return url.length ? [[self alloc] initWithConnectionString:url] : nil;
+}
+
 - (instancetype)initWithConnectionString:(NSString *)connectionString {
     return [self initWithConnectionString:connectionString
                        maximumConnections:PGKDefaultMaximumConnections];

@@ -15,6 +15,13 @@ cli="$work/moved sdk/bin/serverkit"
 cd "$work"
 "$cli" new AllModules --modules postgres,mcp,viewkit
 (cd AllModules && "$cli" build && "$cli" test)
+# Command dispatch must work without a database, an open listener or production configuration.
+expect_usage() {
+    local status=0
+    "$@" || status=$?
+    [[ $status == 64 ]]
+}
+expect_usage env -u SERVERKIT_DATABASE_URL AllModules/build/app db:migrate
 "$cli" new Example
 if "$cli" new Example; then exit 1; fi
 cd Example
@@ -32,6 +39,9 @@ grep -Eq '^METHOD +PATH +HANDLER +BODY +MIDDLEWARE$' "$work/routes"
 grep -Eq '^GET +/hello/:name +block +buffered +-$' "$work/routes"
 grep -Eq '^POST +/echo +block +buffered +-$' "$work/routes"
 "$cli" build
+expect_usage ./build/app db:migrate
+expect_usage env SERVERKIT_PORT=65536 ./build/app
+expect_usage env -u SERVERKIT_ALLOWED_HOST SERVERKIT_ENV=production ./build/app
 "$cli" test
 # Worker inspection uses Linux procfs.
 if [[ "$(uname -s)" == Linux ]]; then

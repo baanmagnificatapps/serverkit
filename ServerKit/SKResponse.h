@@ -38,6 +38,19 @@ FOUNDATION_EXPORT NSString * const SKHTTPContentTypeTextPlainUTF8;
 @property (nonatomic, copy, readonly) NSArray<NSString *> *setCookieHeaderValues;
 @property (nonatomic, copy, readonly) NSData *body;
 
+/// Common HTTP responses. created: and unprocessableEntity: serialize JSON.
+/// Pass a trusted location to redirectTo:.
++ (instancetype)created:(id)object;
++ (instancetype)noContent;
++ (instancetype)redirectTo:(NSString *)location;
++ (instancetype)badRequest:(NSString *)message;
++ (instancetype)unauthorized;
++ (instancetype)forbidden;
++ (instancetype)notFound;
++ (instancetype)conflict:(NSString *)message;
++ (instancetype)unprocessableEntity:(id)errors;
++ (instancetype)internalServerError;
+
 /// A 200 plain-text response.
 + (instancetype)text:(NSString *)text;
 

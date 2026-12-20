@@ -19,6 +19,11 @@ typedef NS_ENUM(NSUInteger, SKRequestBodyMode) {
 /// The request path without any query string, e.g. @"/hello/world".
 @property (nonatomic, copy, readonly) NSString *path;
 
+/// Convenient views of path parameters, query parameters and a JSON object body.
+@property (nonatomic, copy, readonly) NSDictionary<NSString *, NSString *> *params;
+@property (nonatomic, copy, readonly) NSDictionary<NSString *, NSString *> *query;
+@property (nonatomic, readonly, nullable) NSDictionary<NSString *, id> *json;
+
 /// Path parameters extracted from a pattern such as @"/hello/:name".
 @property (nonatomic, copy, readonly) NSDictionary<NSString *, NSString *> *pathParameters;
 

@@ -30,6 +30,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// 0.25 seconds.
 @property (nonatomic, assign) NSTimeInterval commitReserve;
 
+/// Creates a lazy pool using SERVERKIT_DATABASE_URL, or nil if unset.
++ (nullable instancetype)poolFromEnvironment;
+
 - (instancetype)initWithConnectionString:(NSString *)connectionString;
 - (instancetype)initWithConnectionString:(NSString *)connectionString
                       maximumConnections:(NSUInteger)maximumConnections;

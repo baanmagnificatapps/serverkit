@@ -21,6 +21,8 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
+#import <objc/runtime.h>
+#include <stdio.h>
 #include <limits.h>
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
@@ -619,6 +621,8 @@ static NSString *SKClientAddress(const SKRequestOrigin *origin, NSDictionary *he
         _errorHandler = [SKErrorHandler defaultHandler];
         _configuration = [SKConfiguration defaultConfiguration];
         _environment = [SKEnvironment currentEnvironment];
+        _port = 3000;
+        if (_environment.isProduction) [_configuration applyProductionDefaults];
         _jobs = [[SKJobQueue alloc] initWithMaxConcurrentJobs:_configuration.maxConcurrentJobs
                                                maxPendingJobs:_configuration.maxPendingJobs];
         _jobs.defaultMaxRetryAttempts = _configuration.maxJobRetryAttempts;
@@ -639,6 +643,57 @@ static NSString *SKClientAddress(const SKRequestOrigin *origin, NSDictionary *he
         _rollingRestartQueue = dispatch_queue_create("com.serverkit.rolling-restart", DISPATCH_QUEUE_SERIAL);
     }
     return self;
+}
+
+// The SDK test launcher captures the configured instance on this thread only.
++ (SKApplication *)sk_applicationFromEntryPoint:(int (*)(void))entry {
+    NSMutableDictionary *thread = NSThread.currentThread.threadDictionary;
+    NSString *key = @"ServerKit.testing.entry";
+    id previous = thread[key];
+    thread[key] = NSNull.null;
+    @try {
+        int result = entry();
+        if (result != 0 || ![thread[key] isKindOfClass:SKApplication.class]) {
+            [NSException raise:NSInternalInconsistencyException format:@"Expected main.m to return [app run]"];
+        }
+        return thread[key];
+    } @finally {
+        if (previous) thread[key] = previous;
+        else [thread removeObjectForKey:key];
+    }
+}
+
+- (int)run {
+    NSMutableDictionary *thread = NSThread.currentThread.threadDictionary;
+    if (thread[@"ServerKit.testing.entry"]) {
+        thread[@"ServerKit.testing.entry"] = self;
+        return 0;
+    }
+    NSArray *args = NSProcessInfo.processInfo.arguments;
+    if (args.count > 1 && [args[1] isEqual:@"routes"]) {
+        return fputs(self.routeListing.UTF8String, stdout) < 0 ? 1 : 0;
+    }
+    NSDictionary *env = self.environment.variables;
+    NSString *input = env[@"SERVERKIT_PORT"];
+    NSUInteger port = self.port;
+    if (input) {
+        NSCharacterSet *invalid = [[NSCharacterSet characterSetWithCharactersInString:@"0123456789"] invertedSet];
+        port = [input rangeOfCharacterFromSet:invalid].location == NSNotFound ? input.integerValue : 0;
+    }
+    if (!port || port > 65535) {
+        NSLog(@"Expected a port between 1 and 65535");
+        return 64;
+    }
+    if (self.environment.isProduction) {
+        NSString *host = env[@"SERVERKIT_ALLOWED_HOST"];
+        if (host.length) self.configuration.allowedHosts = [NSSet setWithObject:host];
+        if (!self.configuration.allowedHosts.count) {
+            NSLog(@"Set SERVERKIT_ALLOWED_HOST to the public hostname");
+            return 64;
+        }
+    }
+    [self listenOnPort:port];
+    return 0;
 }
 
 - (void)onSupervisorStart:(SKSupervisorStartHandler)handler {
@@ -747,6 +802,64 @@ streamHandler:(SKStreamingRouteHandler)handler {
 - (NSString *)routeListing {
     return SKFormatRoutes(self.router.registeredRoutes, self.webSocketRouter.registeredRoutes,
                           self.activeMiddleware ?: self.middleware);
+}
+
+- (void)registerController:(id<SKController>)controller {
+    [self assertNotStartedForMutation:@"Register controllers before the server starts."];
+    if (![controller conformsToProtocol:@protocol(SKController)]) {
+        [NSException raise:NSInvalidArgumentException format:@"Expected a controller conforming to SKController"];
+    }
+    NSString *previous = self.registeringBuilder;
+    self.registeringBuilder = NSStringFromClass(controller.class);
+    @try {
+        [controller registerRoutes:self];
+    } @finally {
+        self.registeringBuilder = previous;
+    }
+}
+
+- (void)use:(id<SKMiddleware>)middleware {
+    [self useMiddleware:middleware];
+}
+
+- (SKAsyncRouteHandler)handlerForTarget:(id)target action:(SEL)action {
+    Method method = target && action ? class_getInstanceMethod(object_getClass(target), action) : NULL;
+    char result[16] = {0}, requestType[32] = {0}, completionType[32] = {0};
+    if (method && method_getNumberOfArguments(method) == 4) {
+        method_getReturnType(method, result, sizeof(result));
+        method_getArgumentType(method, 2, requestType, sizeof(requestType));
+        method_getArgumentType(method, 3, completionType, sizeof(completionType));
+    }
+    if (result[0] != 'v' || requestType[0] != '@' || requestType[1] == '?' ||
+        strncmp(completionType, "@?", 2) != 0) {
+        [NSException raise:NSInvalidArgumentException
+                    format:@"Expected a void action accepting a request and completion block: %@", NSStringFromSelector(action)];
+    }
+    return ^(SKRequest *request, SKRouteCompletion finish) {
+        void (*invoke)(id, SEL, SKRequest *, SKRouteCompletion) =
+            (void (*)(id, SEL, SKRequest *, SKRouteCompletion))[target methodForSelector:action];
+        invoke(target, action, request, finish);
+    };
+}
+
+- (void)get:(NSString *)path target:(id)target action:(SEL)action {
+    [self get:path asyncHandler:[self handlerForTarget:target action:action]];
+}
+
+- (void)post:(NSString *)path target:(id)target action:(SEL)action {
+    [self post:path asyncHandler:[self handlerForTarget:target action:action]];
+}
+
+- (void)put:(NSString *)path target:(id)target action:(SEL)action {
+    [self put:path asyncHandler:[self handlerForTarget:target action:action]];
+}
+
+- (void)patch:(NSString *)path target:(id)target action:(SEL)action {
+    [self patch:path asyncHandler:[self handlerForTarget:target action:action]];
+}
+
+- (void)delete:(NSString *)path target:(id)target action:(SEL)action {
+    [self delete:path asyncHandler:[self handlerForTarget:target action:action]];
 }
 
 - (void)registerRoutesFromBuilder:(id<SKRouteBuilder>)routeBuilder {
@@ -1115,6 +1228,10 @@ inheritedTCPListener:(int)inheritedTCPListener
                         (unsigned long)self.worker.count]
         }];
     }
+    id<SKApplicationDelegate> delegate = self.delegate;
+    if ([delegate respondsToSelector:@selector(applicationDidFinishLaunching:)]) {
+        [delegate applicationDidFinishLaunching:self];
+    }
     if (onStarted) onStarted();
 
     // Block the calling thread until -stop is called. Run the run loop so
@@ -1445,6 +1562,10 @@ inheritedTCPListener:(int)inheritedTCPListener
         configuration = self.activeConfiguration ?: self.configuration;
         HTTPServer = self.HTTPServer;
         self.HTTPServer = nil;
+    }
+    id<SKApplicationDelegate> delegate = self.delegate;
+    if (!self.inProcessTesting && [delegate respondsToSelector:@selector(applicationWillTerminate:)]) {
+        [delegate applicationWillTerminate:self];
     }
     [self logOperationalEvent:@"app_shutdown_started" fields:@{
         @"timeout": [NSString stringWithFormat:@"%.3f", configuration.gracefulShutdownTimeout]

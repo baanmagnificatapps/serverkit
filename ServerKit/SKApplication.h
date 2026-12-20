@@ -5,6 +5,22 @@
 #import <ServerKit/SKMiddleware.h>
 #import <ServerKit/SKConfiguration.h>
 
+NS_ASSUME_NONNULL_BEGIN
+
+@class SKApplication;
+
+/// Controllers declare routes after their dependencies have been supplied.
+@protocol SKController <NSObject>
+- (void)registerRoutes:(SKApplication *)app;
+@end
+
+/// Callbacks run in each serving process, never in the supervisor.
+@protocol SKApplicationDelegate <NSObject>
+@optional
+- (void)applicationDidFinishLaunching:(SKApplication *)application;
+- (void)applicationWillTerminate:(SKApplication *)application;
+@end
+
 @class SKRouter;
 @class SKErrorHandler;
 @class SKJobQueue;
@@ -18,8 +34,6 @@
 @protocol SKHTTPServerFactory;
 @protocol SKRouteBuilder;
 @protocol DBKDatabase;
-
-NS_ASSUME_NONNULL_BEGIN
 
 typedef void (^SKEnvironmentConfigurationBlock)(SKEnvironment *environment,
                                                 SKConfiguration *configuration);
@@ -66,6 +80,24 @@ typedef void (^SKWorkerStartHandler)(SKWorker *worker);
 @interface SKApplication : NSObject
 
 + (instancetype)application;
+
+/// Starts the server or prints the route table for the routes command.
+/// Returns a process exit status. SERVERKIT_PORT overrides the default of 3000.
+- (int)run;
+@property (nonatomic, assign) NSUInteger port;
+/// Retained for the application lifetime. Use a weak back-reference.
+@property (nonatomic, strong, nullable) id<SKApplicationDelegate> delegate;
+
+- (void)registerController:(id<SKController>)controller;
+- (void)use:(id<SKMiddleware>)middleware;
+
+/// The target is retained. Actions must return void and take an SKRequest
+/// followed by an SKRouteCompletion, which must be called exactly once.
+- (void)get:(NSString *)path target:(id)target action:(SEL)action;
+- (void)post:(NSString *)path target:(id)target action:(SEL)action;
+- (void)put:(NSString *)path target:(id)target action:(SEL)action;
+- (void)patch:(NSString *)path target:(id)target action:(SEL)action;
+- (void)delete:(NSString *)path target:(id)target action:(SEL)action;
 
 /// Maximum number of route handlers that run concurrently. Read once when the
 /// server starts; changes after that point have no effect.

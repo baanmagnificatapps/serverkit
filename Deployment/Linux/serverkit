@@ -16,7 +16,7 @@ case "$command" in
     mkdir "$1"
     cp -R "$prefix/share/serverkit/Template/." "$1/"
     printf 'set(SERVERKIT_MODULES "%s" CACHE STRING "ServerKit modules")\n' "${modules//,/;}" > "$1/modules.cmake"
-    mkdir -p "$1/Database/Migrations"
+    mkdir -p "$1/Sources" "$1/Database/Migrations"
     printf 'build/\n.env\n' > "$1/.gitignore"
     exit 0 ;;
   test|build|run|routes|db:migrate) ;;

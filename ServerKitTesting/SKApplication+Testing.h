@@ -5,6 +5,11 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@interface SKApplication (GeneratedApplication)
+/// Available in generated app test targets. Runs main.m without listening.
++ (instancetype)testApplication;
+@end
+
 /// Synchronous, in-process HTTP helpers for application tests. These requests
 /// use the real router, middleware, configuration, error handling, and request
 /// executor without binding a network port.

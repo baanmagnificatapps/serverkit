@@ -16,7 +16,7 @@ def request():
     try:
         connection.request('GET', '/', headers={'Host': 'fixture.example'})
         response = connection.getresponse()
-        if response.status != 200 or response.read() != b'ServerKit':
+        if response.status != 200 or response.read() != b'Hello, World!':
             raise RuntimeError('Unhealthy response')
     finally:
         connection.close()

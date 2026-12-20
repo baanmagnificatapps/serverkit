@@ -1,6 +1,24 @@
 # ServerKit
 
-serverkit is an Objective-C web framework for building websites and JSON APIs. You can develop on a Mac or Ubuntu and deploy to Linux. iOS and macOS developers have loved Objective-C for decades now. With serverkit, the joy of Objective-C programming is being brought to the server as well. 
+ServerKit is an Objective-C web framework for macOS and Ubuntu. Create an application, register asynchronous routes and send the app a `run` message.
+
+```objc
+#import <ServerKit/ServerKit.h>
+
+int main(void)
+{
+    @autoreleasepool {
+        SKApplication *app = [SKApplication new];
+
+        [app get:@"/hello/:name" asyncHandler:^(SKRequest *request, SKRouteCompletion finish) {
+            NSString *name = request.params[@"name"];
+            finish([SKResponse json:@{@"hello": name}]);
+        }];
+
+        return [app run];
+    }
+}
+```
 
 ## Installation
 
@@ -81,54 +99,65 @@ serverkit test
 
 ## Basic routing setup
 
-Open `Sources/Routes.m` in your app and find the greeting inside `RegisterRoutes`.
+Open `main.m` and find the greeting shown above. The starter also includes `GET /` and `POST /echo`. Change the JSON key from `@"hello"` to `@"welcome"` and restart with `serverkit run`. Restore the original key before running the generated tests.
+
+## Controllers and dependency injection
+
+Move the greeting into a controller when you want to group related routes. Add these two files under `Sources/`. Both the application and its tests compile that directory automatically.
+
+**HelloController.h**
 
 ```objc
-[app get:@"/hello/:name" asyncHandler:^(SKRequest *request, SKRouteCompletion finish) {
-    finish([SKResponse json:@{@"hello": request.pathParameters[@"name"]}]);
-}];
-```
+#import <ServerKit/ServerKit.h>
 
-The `:name` segment captures the last part of the URL. Change `@"hello"` to `@"welcome"`, save the file and run `serverkit run` again. Refresh the greeting to see `{"welcome":"sam"}`. Restore the original key before continuing.
-
-## basic controllers
-
-when you have a few related routes, you can put them in a seperate controller. here's the same greeting in a controller.
-
-put this above `RegisterRoutes` in `Sources/Routes.m`:
-
-```objc
-@interface HelloController : NSObject <SKRouteBuilder>
-@end
-
-@implementation HelloController
-
-- (SKResponse *)hello:(SKRequest *)request {
-    return [SKResponse json:@{@"hello": request.pathParameters[@"name"]}];
-}
-
-- (void)registerRoutesOnApplication:(SKApplication *)app {
-    [app get:@"/hello/:name" asyncHandler:^(SKRequest *request, SKRouteCompletion finish) {
-        finish([self hello:request]);
-    }];
-}
-
+@interface HelloController : NSObject <SKController>
+- (instancetype)initWithGreeting:(NSString *)greeting;
 @end
 ```
 
-inside `RegisterRoutes`, replace the old `/hello/:name` block with this line. leave the other routes alone.
+**HelloController.m**
 
 ```objc
-[app registerRoutesFromBuilder:[HelloController new]];
+#import "HelloController.h"
+
+@implementation HelloController {
+    NSString *_greeting;
+}
+
+- (instancetype)initWithGreeting:(NSString *)greeting
+{
+    self = [super init];
+    if (self) {
+        _greeting = [greeting copy];
+    }
+    return self;
+}
+
+- (void)registerRoutes:(SKApplication *)app
+{
+    [app get:@"/hello/:name" target:self action:@selector(show:completion:)];
+}
+
+- (void)show:(SKRequest *)request completion:(SKRouteCompletion)finish
+{
+    finish([SKResponse json:@{_greeting: request.params[@"name"]}]);
+}
+
+@end
 ```
 
-try the same curl command again. you'll get the same reply.
+Import `"HelloController.h"` at the top of `main.m`. Replace only the existing greeting route with these lines.
 
-## how model objects work
+```objc
+HelloController *controller = [[HelloController alloc] initWithGreeting:@"hello"];
+[app registerController:controller];
+```
 
-a model is an ordinary objective-c object. if a row in your database has a column called `display_name`, you can read it as `user.name`.
+Run `serverkit routes` to see the controller name, then `serverkit test`. The generated tests use `[SKApplication testApplication]` to exercise your actual configuration without opening a port. Both blocks and target actions call their completion exactly once. You can inject a database pool or a service through the same initializer pattern. See [setting up routes](developer_documentation.md#setting-up-routes).
 
-here's a small model you can put in `Sources/User.m`:
+## Model objects
+
+A model is an ordinary Objective-C object. This example maps the `display_name` column to the `name` property.
 
 ```objc
 #import <DatabaseKit/DatabaseKit.h>
@@ -146,16 +175,16 @@ here's a small model you can put in `Sources/User.m`:
 @end
 ```
 
-you can try it without a database. add this function below the model:
+Inside a method that imports your model, try mapping a row without a database.
 
 ```objc
-User *exampleUser(void) {
-    DBKRow *row = [[DBKRow alloc] initWithValues:@{@"display_name": @"sam"}];
-    return [DBKModelMapper modelOfClass:[User class] fromRow:row error:NULL];
-}
+DBKRow *row = [[DBKRow alloc] initWithValues:@{@"display_name": @"Sam"}];
+NSError *error = nil;
+User *user = [DBKModelMapper modelOfClass:User.class fromRow:row error:&error];
+NSLog(@"%@", user.name);
 ```
 
-`exampleUser().name` gives you `@"sam"`. when you [query a database](developer_documentation.md#running-sql), pass a row from the result to the same mapper.
+The result is `Sam`. When you [query a database](developer_documentation.md#running-sql), pass a row from the result to the same mapper.
 
 ## Benchmarks
 

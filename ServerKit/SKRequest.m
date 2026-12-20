@@ -250,6 +250,10 @@ static NSDictionary *SKQueryParameters(NSString *query) {
     return [token rangeOfCharacterFromSet:whitespace].location == NSNotFound ? token : nil;
 }
 
+- (NSDictionary *)params { return self.pathParameters; }
+- (NSDictionary *)query { return self.queryParameters; }
+- (NSDictionary *)json { return [self JSONBodyObject]; }
+
 - (NSDictionary<NSString *, id> *)JSONBodyObject {
     if (self.jsonBodyError != nil || ![self.jsonBody isKindOfClass:[NSDictionary class]]) {
         return nil;
