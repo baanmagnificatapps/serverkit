@@ -17,6 +17,7 @@ if [[ "$(uname -s)" == Linux ]]; then
 fi
 cd "$work"
 python3 "$root/Tests/Portable/developer-tools.py" "$cli" "$version"
+python3 "$root/Tests/Portable/modules.py" "$cli"
 "$cli" new AllModules --modules postgres,mcp,viewkit
 (cd AllModules && "$cli" build && "$cli" test)
 # Command dispatch must work without a database, an open listener or production configuration.

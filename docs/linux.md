@@ -63,8 +63,10 @@ SERVERKIT_PORT=3000 serverkit run
 
 The installed SDK supplies static archives. Omit `--modules` for a core app
 or select a comma-separated subset of `postgres,mcp,viewkit`. The CLI records
-the selection in modules.cmake. Reconfigure with `-DSERVERKIT_MODULES="postgres;viewkit"`
-to change the CMake cache. GNUstep and other system dependencies are still required.
+the selection in `modules.cmake`. From the project root, run `serverkit modules`
+to list it, `serverkit add postgres viewkit` to add libraries or
+`serverkit remove viewkit` to remove one. These commands refresh the module
+selection in an existing build. GNUstep and other system dependencies are still required.
 
 The loopback routes are `GET /`, `GET /hello/:name` and `POST /echo` with a JSON object. The CLI reads the process environment directly. It does not source dotfiles. `serverkit db:migrate` explicitly invokes SQL migrations under `Database/Migrations` using `SERVERKIT_DATABASE_URL`. No migration is run on startup. New targets use `find_package(ServerKit CONFIG REQUIRED)` and link `ServerKit::ServerKit`. For an existing project, set `ServerKit_DIR` to the installed `lib/cmake/ServerKit` directory.
 

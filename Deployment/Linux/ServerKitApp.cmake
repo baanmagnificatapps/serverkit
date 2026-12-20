@@ -2,7 +2,18 @@ file(GLOB_RECURSE app_sources CONFIGURE_DEPENDS Sources/*.m)
 # The SDK owns command dispatch. Both binaries invoke the same user entry point.
 set_source_files_properties(main.m PROPERTIES COMPILE_DEFINITIONS "main=SKConfiguredMain")
 add_executable(app "${CMAKE_CURRENT_LIST_DIR}/ApplicationMain.m" main.m ${app_sources})
-include(modules.cmake OPTIONAL)
+
+# Generated projects use set(... CACHE STRING ...), which otherwise ignores a
+# changed modules.cmake after the first configure. Keep a distinct -D override.
+if(NOT DEFINED SERVERKIT_MODULES OR
+   (DEFINED _SK_PROJECT_MODULES AND "${SERVERKIT_MODULES}" STREQUAL "${_SK_PROJECT_MODULES}"))
+  unset(SERVERKIT_MODULES CACHE)
+  include(modules.cmake OPTIONAL)
+  set(_SK_PROJECT_MODULES "${SERVERKIT_MODULES}" CACHE INTERNAL "Last project module selection")
+else()
+  include(modules.cmake OPTIONAL)
+  unset(_SK_PROJECT_MODULES CACHE)
+endif()
 set(modules)
 foreach(module IN LISTS SERVERKIT_MODULES)
   if(module STREQUAL "postgres")

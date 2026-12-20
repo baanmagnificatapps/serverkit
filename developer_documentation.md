@@ -48,6 +48,39 @@ The template places the entry point and routes in `main.m`
 and tests under `Tests/`. Put additional implementation files in `Sources/`.
 Use `serverkit db:migrate` with the postgres module for SQL migrations.
 
+### Change modules in an existing app
+
+Run these commands from a generated project root. The SDK includes the
+`postgres`, `viewkit` and `mcp` libraries, so adding them requires no downloads.
+
+```sh
+serverkit modules
+serverkit add postgres viewkit
+serverkit remove viewkit
+serverkit modules --json
+serverkit build
+serverkit test
+```
+
+Starting with a core app, this leaves PostgresKit enabled. Both commands
+accept one or more module names. Repeating a name is harmless. An unknown
+name rejects the entire change. Use `serverkit add mcp` to link the HTTP MCP
+adapter. The local development MCP server works with any module selection.
+
+`serverkit modules` reads the project selection from `modules.cmake` without
+building the app. Add `--json` to get an object such as `{"modules":["postgres"]}`.
+The add and remove commands update the generated declaration and reconfigure
+an existing CMake build, clearing only the `SERVERKIT_MODULES` cache entry.
+They leave application code and migrations alone. Remove any code that
+depends on a removed library before rebuilding.
+
+Commit `modules.cmake` with your source changes. Subsequent builds pick up
+changes pulled from version control. A different local `-DSERVERKIT_MODULES`
+override takes precedence until you run `add`, `remove` or
+`cmake -S . -B build -U SERVERKIT_MODULES`. Use that CMake command once
+to refresh a build directory created with an older SDK. Edit custom module
+declarations directly.
+
 ## Developer tools
 
 Every new project includes an editable `AGENTS.md` with the SDK version,

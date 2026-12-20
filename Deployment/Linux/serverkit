@@ -3,27 +3,116 @@ set -euo pipefail
 prefix="$(cd "$(dirname "$0")/.." && pwd -P)"
 command="${1:-help}"
 if (( $# )); then shift; fi
+
+validate_modules() {
+  local allowed='^(postgres|viewkit|mcp)(,(postgres|viewkit|mcp))*$'
+  if [[ ! $1 =~ $allowed ]]; then
+    echo 'Expected one or more modules from postgres, viewkit, mcp.' >&2
+    exit 64
+  fi
+}
+
+# Read the generated declaration as data. Listing modules must not run project code.
+project_modules() {
+  local line selection="" found=0
+  local declaration='^[[:space:]]*set\(SERVERKIT_MODULES "([^"]*)" CACHE STRING "ServerKit modules"\)[[:space:]]*(#.*)?$'
+  if [[ ! -f modules.cmake || ! -r modules.cmake || -L modules.cmake ]]; then
+    echo 'Expected a regular modules.cmake in a generated ServerKit project.' >&2
+    exit 64
+  fi
+  while IFS= read -r line || [[ -n $line ]]; do
+    if [[ $line =~ ^[[:space:]]*(#|$) ]]; then continue; fi
+    if [[ $found == 0 && $line =~ $declaration ]]; then
+      selection=${BASH_REMATCH[1]}
+      found=1
+    elif [[ $line == *SERVERKIT_MODULES* ]]; then
+      echo 'Custom SERVERKIT_MODULES configuration. Edit modules.cmake directly.' >&2
+      exit 64
+    fi
+  done < modules.cmake
+  if [[ $found == 0 || $selection == *,* ]]; then
+    echo 'Expected a generated SERVERKIT_MODULES declaration with semicolon-separated names.' >&2
+    exit 64
+  fi
+  if [[ -n $selection ]]; then validate_modules "${selection//;/,}"; fi
+  printf '%s' "$selection"
+}
+
+print_modules() {
+  local selection=$1
+  if [[ ${2:-} == --json ]]; then
+    if [[ -z $selection ]]; then
+      echo '{"modules":[]}'
+    else
+      printf '{"modules":["%s"]}\n' "${selection//;/\",\"}"
+    fi
+  else
+    selection=${selection:-none}
+    printf 'Enabled modules: %s\n' "${selection//;/, }"
+    echo 'Available modules: postgres, viewkit, mcp'
+  fi
+}
+
+module_selection() {
+  local current=$1 module selection="" requested=""
+  shift
+  for module in "$@"; do
+    validate_modules "$module"
+    requested="${requested:+$requested;}${module//,/;}"
+  done
+  # Both lists contain only validated module names. Preserve first-seen order.
+  local IFS=';'
+  for module in $current $requested; do
+    if [[ $command == remove && ";$requested;" == *";$module;"* ]]; then continue; fi
+    if [[ ";$selection;" == *";$module;"* ]]; then continue; fi
+    selection="${selection:+$selection;}$module"
+  done
+  printf '%s' "$selection"
+}
+
+change_modules() {
+  local current selection temporary
+  current=$(project_modules)
+  selection=$(module_selection "$current" "$@")
+  if [[ $selection != "$current" ]]; then
+    temporary=$(mktemp ./modules.cmake.XXXXXXXX)
+    trap 'rm -f "$temporary"' EXIT
+    cp -p modules.cmake "$temporary"
+    sed -E 's/^([[:space:]]*set\(SERVERKIT_MODULES ")[^"]*"/\1'"$selection"'"/' modules.cmake > "$temporary"
+    mv "$temporary" modules.cmake
+    trap - EXIT
+  fi
+  # Re-read only this cache entry, including after a previous configure failure.
+  if [[ -f build/CMakeCache.txt ]]; then
+    cmake -S . -B build -U SERVERKIT_MODULES || {
+      echo 'Module selection saved. Fix the CMake error and retry the command.' >&2
+      exit 1
+    }
+  fi
+  print_modules "$selection"
+}
+
 case "$command" in
   --version) echo "ServerKit @PROJECT_VERSION@"; exit 0 ;;
   new)
     modules=""
     if [[ $# == 3 && $2 == --modules ]]; then
-      modules=$3
-      [[ $modules =~ ^(postgres|viewkit|mcp)(,(postgres|viewkit|mcp))*$ ]] || exit 64
+      modules=$(module_selection "" "$3")
       set -- "$1"
     fi
     [[ $# == 1 && "$1" =~ ^[A-Za-z][A-Za-z0-9_]*$ ]] || { echo 'Expected a new application name' >&2; exit 64; }
     mkdir "$1"
     cp -R "$prefix/share/serverkit/Template/." "$1/"
-    printf 'set(SERVERKIT_MODULES "%s" CACHE STRING "ServerKit modules")\n' "${modules//,/;}" > "$1/modules.cmake"
+    printf 'set(SERVERKIT_MODULES "%s" CACHE STRING "ServerKit modules")\n' "$modules" > "$1/modules.cmake"
+    modules=${modules//;/,}
     sed -e "s/__APP_NAME__/$1/g" -e "s/__MODULES__/${modules:-none}/g" \
       "$prefix/share/serverkit/Template/AGENTS.md" > "$1/AGENTS.md"
     mkdir -p "$1/Sources" "$1/Database/Migrations"
     printf 'build/\n.env\n' > "$1/.gitignore"
     exit 0 ;;
   docs|db:schema) exec "$prefix/libexec/serverkit-dev" "$prefix" "$command" "$@" ;;
-  test|build|run|routes|context|mcp|db:migrate) ;;
-  *) echo 'serverkit --version | new NAME [--modules postgres,mcp,viewkit] | build | test | run | routes [--json] | docs [TOPIC] [--json] | context [--json] [--with-db] | db:schema [--json] | mcp [--allow-project] [--allow-tests] [--allow-db] | db:migrate'; exit 64 ;;
+  add|remove|modules|test|build|run|routes|context|mcp|db:migrate) ;;
+  *) echo 'serverkit --version | new NAME [--modules postgres,mcp,viewkit] | add MODULE... | remove MODULE... | modules [--json] | build | test | run | routes [--json] | docs [TOPIC] [--json] | context [--json] [--with-db] | db:schema [--json] | mcp [--allow-project] [--allow-tests] [--allow-db] | db:migrate'; exit 64 ;;
 esac
 [[ -f CMakeLists.txt && -f main.m ]] || { echo 'Run inside a CMake ServerKit application' >&2; exit 64; }
 if [[ $command == context || $command == mcp ]]; then
@@ -39,6 +128,21 @@ build_target() {
     cmake --build build --target "$1"
 }
 case "$command" in
+  modules)
+    if (( $# > 1 )) || [[ $# == 1 && $1 != --json ]]; then
+      echo 'Usage: serverkit modules [--json]' >&2
+      exit 64
+    fi
+    selection=$(project_modules)
+    print_modules "$selection" "${1:-}"
+    exit 0 ;;
+  add|remove)
+    if (( $# == 0 )); then
+      echo "Usage: serverkit $command MODULE [MODULE ...]" >&2
+      exit 64
+    fi
+    change_modules "$@"
+    exit 0 ;;
   test)
     build_target app-tests
     exec ctest --test-dir build --output-on-failure --no-tests=error ;;

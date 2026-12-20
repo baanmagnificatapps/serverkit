@@ -10,6 +10,9 @@ The exact SDK pin lives in `CMakeLists.txt`. Check
 - Read `main.m`, `modules.cmake`, the relevant files in `Sources/` and their tests.
   Follow existing patterns and keep changes focused. The SDK discovers `.m` files
   recursively under `Sources/` and `Tests/`. Leave generated `build/` files alone.
+- Run `serverkit modules` for the current selection. Use `serverkit add postgres viewkit`
+  or `serverkit remove viewkit` to change dependencies. Commit `modules.cmake`
+  with the corresponding source changes. See `serverkit docs modules`.
 - Run `serverkit docs` for the offline topic index. Use `serverkit docs routing`,
   `serverkit docs testing` or `serverkit docs sql` to check exact APIs and examples.
   Add `--json` for machine-readable results. Prefer the installed SDK to guesses.

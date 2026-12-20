@@ -97,7 +97,17 @@ serverkit routes
 serverkit test
 ```
 
-## Developer tools (unreleased)
+## Developer tools
+
+You can change optional modules from your project root at any time.
+
+```sh
+serverkit add postgres viewkit
+serverkit remove viewkit
+serverkit modules
+```
+
+Commit `modules.cmake` to share the selection. See [managing modules](developer_documentation.md#change-modules-in-an-existing-app).
 
 New projects include an `AGENTS.md` guide for coding assistants. Use
 `serverkit docs routing` for offline examples and `serverkit context --json`

@@ -170,7 +170,7 @@ NSDictionary *InspectProject(NSString *prefix, BOOL context, BOOL database, NSSt
     result[@"framework"] = @"serverkit";
     result[@"version"] = SDKVersion;
     result[@"modules"] = modules.length ? [modules componentsSeparatedByString:@";"] : @[];
-    result[@"commands"] = @[@"serverkit build", @"serverkit test", @"serverkit routes --json", @"serverkit docs"];
+    result[@"commands"] = @[@"serverkit build", @"serverkit test", @"serverkit routes --json", @"serverkit modules --json", @"serverkit docs"];
     NSArray *names = MigrationNames(failure);
     if (!names) return nil;
     result[@"migrations"] = names;
