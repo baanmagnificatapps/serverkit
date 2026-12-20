@@ -1,4 +1,4 @@
-#import "SKHTTPRequest.h"
+#import "SKHTTPRequest+Internal.h"
 
 #include <stdlib.h>
 
@@ -14,6 +14,33 @@ static BOOL SKDecodedPathIsValid(NSString *path) {
 
 {
     NSData *_storedBody;
+    SKVerifiedPath _verifiedPath;
+}
+
+// Only the transport parser calls this after both wire and Unicode validation.
++ (instancetype)sk_bufferedMessage:(const sk_message *)message
+                           headers:(NSDictionary *)headers
+                              body:(NSData *)body
+                     remoteAddress:(NSString *)address {
+    NSString *method = SKWireMethod(message->method);
+    SKHTTPRequest *request = [[self alloc] initWithMethod:method target:@(message->target)
+                                                  headers:headers body:body
+                                         HTTPMajorVersion:message->major HTTPMinorVersion:message->minor
+                                            remoteAddress:address];
+    if (!request) return nil;
+    SKHTTPVerb verb = SKVerbForName(request.method);
+    size_t n = strcspn(message->target, "?%");
+    if (verb && n && n < sizeof(request->_verifiedPath.path) && message->target[n] != '%') {
+        request->_verifiedPath.verb = verb;
+        request->_verifiedPath.length = (uint8_t)n;
+        memcpy(request->_verifiedPath.path, message->target, n);
+        request->_verifiedPath.path[n] = 0;
+    }
+    return request;
+}
+
+- (const SKVerifiedPath *)sk_verifiedPath {
+    return _verifiedPath.length ? &_verifiedPath : NULL;
 }
 
 + (BOOL)isValidPath:(NSString *)path {
@@ -43,7 +70,7 @@ static BOOL SKDecodedPathIsValid(NSString *path) {
                   remoteAddress:(NSString *)remoteAddress {
     self = [super init];
     if (self) {
-        _method = [[method uppercaseString] copy];
+        _method = SKVerbName(SKVerbForName(method)) ?: [[method uppercaseString] copy];
         _target = [target copy];
         _headers = [headers copy] ?: @{};
         _storedBody = [body copy] ?: [NSData data];
@@ -65,7 +92,7 @@ static BOOL SKDecodedPathIsValid(NSString *path) {
                            remoteAddress:(NSString *)remoteAddress {
     self = [super init];
     if (self) {
-        _method = [[method uppercaseString] copy];
+        _method = SKVerbName(SKVerbForName(method)) ?: [[method uppercaseString] copy];
         _target = [target copy];
         _headers = [headers copy] ?: @{};
         _storedBody = nil;

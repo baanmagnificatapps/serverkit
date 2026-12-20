@@ -78,6 +78,19 @@ static void loopback(void) {
     CHECK(recv(client, result, output.length, MSG_WAITALL) == (ssize_t)output.length);
     CHECK(!memcmp(result, "HTTP/1.1 200 OK\r\n", 17) && !memcmp(result + output.length - 4, "test", 4));
     sk_routes_destroy(routes);
+    CHECK(sk_parser_reset(p));
+    CHECK(!m->target && !m->headers && !m->received && !m->has_length && !m->content_length);
+    const char next[] = "GET / HTTP/1.1\r\nHost: next\r\n\r\n";
+    for (int i = 0; i < 2; i++) {
+        CHECK(sk_parse(p, (const uint8_t *)next, sizeof(next) - 1, NULL, NULL) == sizeof(next) - 1);
+        CHECK(m->state == SK_ADMIT && !sk_parser_reset(p));
+        CHECK(!strcmp(m->target, "/") && m->header_count == 1);
+        CHECK(!strcmp(sk_header_value(m, "Host"), "next"));
+        CHECK(!sk_header_value(m, "Content-Length"));
+        sk_resume(p);
+        // Exercise disposal when the caller did not take ownership of headers.
+        CHECK(sk_parser_reset(p));
+    }
     sk_parser_free(p);
     CHECK(!strcmp(sk_header_value(&snapshot, "HOST"), "localhost"));
     CHECK(!strcmp(sk_header_value(&snapshot, "content-length"), "4"));

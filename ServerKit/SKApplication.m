@@ -5,6 +5,7 @@
 #import "SKApplication.h"
 
 #import "SKRouter.h"
+#import "ServerKitHTTP/SKHTTPRequest+Internal.h"
 #import "SKRoute+Internal.h"
 #import "SKErrorHandler.h"
 #import "SKExecutor.h"
@@ -125,7 +126,12 @@ typedef void (^SKStreamingRouteGroupRegistrar)(NSString *method,
                                                NSArray<id<SKMiddleware>> *middleware,
                                                SKStreamingRouteHandler handler);
 
+@interface SKRouter (ApplicationPrivate)
+- (SKRoute *)sk_routeForVerifiedPath:(const SKVerifiedPath *)path;
+@end
+
 @interface SKRequest (ApplicationPrivate)
+- (void)sk_setDeadlineTime:(NSTimeInterval)time;
 - (void)sk_prepareParametersForRoute:(SKRoute *)route query:(NSString *)query;
 - (void)sk_markCancelled;
 @end
@@ -294,7 +300,7 @@ typedef void (^SKStreamingRouteGroupRegistrar)(NSString *method,
 - (NSUInteger)runShutdownHandlersWithTimeout:(NSTimeInterval)timeout;
 - (void)logRequest:(SKRequest *)request
           response:(SKResponse *)response
-         startedAt:(NSDate *)startedAt
+         startedAt:(NSTimeInterval)startedAt
          requestID:(unsigned long long)requestID;
 - (NSDictionary<NSString *, NSString *> *)headersForLogging:(NSDictionary<NSString *, NSString *> *)headers;
 - (SKHTTPResponse *)HTTPResponseFromResponse:(SKResponse *)response;
@@ -402,6 +408,38 @@ static NSString *SKPathComponentWithoutBackupSuffix(NSString *component) {
     return candidate;
 }
 
+// Both paths use these exact rules. All other reserved names and suffixes
+// require punctuation outside the simple alphabet below.
+static const char *const SKSimpleReservedPaths[] = {
+    "env", "server-status", "server-info", "actuator/env", "actuator/configprops",
+    "actuator/heapdump", "actuator/logfile", "actuator/mappings", "actuator/shutdown",
+    "debug/vars", NULL
+};
+#define SK_DEBUG_TREE "debug/pprof"
+
+// Only the wire parser supplies verified paths. It already rejected adjacent
+// slashes and dot segments. Defer all other spellings to the full policy.
+static BOOL SKPathIsUniversallyReserved(NSString *path);
+static BOOL SKVerifiedPathIsReserved(const SKVerifiedPath *verified, NSString *path) {
+    char relative[sizeof(verified->path)];
+    size_t n = 0;
+    for (size_t i = 1; i < verified->length; i++) {
+        char c = verified->path[i];
+        if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+        if (!(c >= 'a' && c <= 'z') && !(c >= '0' && c <= '9') && c != '-' && c != '/')
+            return SKPathIsUniversallyReserved(path);
+        relative[n++] = c;
+    }
+    if (n && relative[n - 1] == '/') n--;
+    if (!n) return NO;
+    relative[n] = 0;
+    for (const char *const *rule = SKSimpleReservedPaths; *rule; rule++)
+        if (!strcmp(relative, *rule)) return YES;
+    size_t prefix = sizeof(SK_DEBUG_TREE) - 1;
+    return n >= prefix && !memcmp(relative, SK_DEBUG_TREE, prefix) &&
+           (n == prefix || relative[prefix] == '/');
+}
+
 static BOOL SKPathHasPrefixComponent(NSString *relativePath, NSString *prefix) {
     return [relativePath isEqualToString:prefix] ||
            [relativePath hasPrefix:[prefix stringByAppendingString:@"/"]];
@@ -432,13 +470,13 @@ static BOOL SKPathIsUniversallyReserved(NSString *path) {
     static NSSet<NSString *> *reservedNames;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        reservedPaths = [NSSet setWithArray:@[
-            @"env", @"server-status", @"server-info", @"phpinfo.php", @"info.php",
-            @"config/master.key", @"config/credentials.yml.enc", @"config/database.yml",
-            @"actuator/env", @"actuator/configprops", @"actuator/heapdump",
-            @"actuator/logfile", @"actuator/mappings", @"actuator/shutdown",
-            @"debug/vars"
+        NSMutableSet *paths = [NSMutableSet setWithArray:@[
+            @"phpinfo.php", @"info.php", @"config/master.key",
+            @"config/credentials.yml.enc", @"config/database.yml"
         ]];
+        for (const char *const *rule = SKSimpleReservedPaths; *rule; rule++)
+            [paths addObject:@(*rule)];
+        reservedPaths = [paths copy];
         reservedNames = [NSSet setWithArray:@[
             @"wp-config.php", @"web.config", @"phpinfo.php", @"master.key",
             @"credentials.yml.enc", @"database.yml", @"database.yaml",
@@ -451,7 +489,7 @@ static BOOL SKPathIsUniversallyReserved(NSString *path) {
         ]];
     });
     if ([reservedPaths containsObject:relativePath] ||
-        SKPathHasPrefixComponent(relativePath, @"debug/pprof")) {
+        SKPathHasPrefixComponent(relativePath, @SK_DEBUG_TREE)) {
         return YES;
     }
 
@@ -1657,20 +1695,25 @@ inheritedTCPListener:(int)inheritedTCPListener
         completion([SKHTTPResponse text:@"Request target is too long." statusCode:414]);
         return;
     }
-    if (![SKHTTPRequest isValidRequestTarget:target method:method]) {
+    __attribute__((objc_precise_lifetime)) SKHTTPRequest *owner = HTTPRequest;
+    const SKVerifiedPath *verified = object_getClass(owner) == [SKHTTPRequest class]
+        ? [owner sk_verifiedPath] : NULL;
+    if (!verified && ![SKHTTPRequest isValidRequestTarget:target method:method]) {
         completion([SKHTTPResponse text:@"Bad Request" statusCode:400]);
         return;
     }
-    NSDate *startedAt = [NSDate date];
+    NSTimeInterval startedAt = [NSDate timeIntervalSinceReferenceDate];
     unsigned long long requestID = [self nextOperationalRequestID];
-    NSRange querySeparator = [target rangeOfString:@"?"];
+    NSRange querySeparator = verified
+        ? (verified->length == target.length ? NSMakeRange(NSNotFound, 0) : NSMakeRange(verified->length, 1))
+        : [target rangeOfString:@"?"];
     NSString *path = querySeparator.location == NSNotFound
                        ? target
                        : [target substringToIndex:querySeparator.location];
     NSString *query = querySeparator.location == NSNotFound
                         ? @""
                         : [target substringFromIndex:querySeparator.location + 1];
-    if (SKPathIsUniversallyReserved(path)) {
+    if (verified ? SKVerifiedPathIsReserved(verified, path) : SKPathIsUniversallyReserved(path)) {
         completion([SKHTTPResponse text:@"Not Found" statusCode:404]);
         return;
     }
@@ -1692,7 +1735,7 @@ inheritedTCPListener:(int)inheritedTCPListener
                                                  clientAddress:clientAddress
                                                         scheme:scheme
                                                           body:HTTPRequest.body
-                                                      deadline:[startedAt dateByAddingTimeInterval:configuration.requestTimeout]];
+                                                      deadline:[NSDate dateWithTimeIntervalSinceReferenceDate:startedAt + configuration.requestTimeout]];
         [request sk_prepareParametersForRoute:nil query:query];
         [self logOperationalEvent:@"request_rejected" fields:@{
             @"request_id": [NSString stringWithFormat:@"%llu", requestID],
@@ -1716,7 +1759,7 @@ inheritedTCPListener:(int)inheritedTCPListener
                                                  clientAddress:clientAddress
                                                         scheme:scheme
                                                           body:HTTPRequest.body
-                                                      deadline:[startedAt dateByAddingTimeInterval:configuration.requestTimeout]];
+                                                      deadline:[NSDate dateWithTimeIntervalSinceReferenceDate:startedAt + configuration.requestTimeout]];
         [request sk_prepareParametersForRoute:nil query:query];
         [self logOperationalEvent:@"request_rejected" fields:@{
             @"request_id": [NSString stringWithFormat:@"%llu", requestID],
@@ -1730,18 +1773,23 @@ inheritedTCPListener:(int)inheritedTCPListener
         return;
     }
 
-    SKRoute *route = [_router routeForMethod:method path:path parameters:nil];
+    SKRoute *route = verified ? [_router sk_routeForVerifiedPath:verified]
+                              : [_router routeForMethod:method path:path parameters:nil];
+    static NSDictionary *empty;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ empty = @{}; });
     SKRequest *request = [[SKRequest alloc] initWithMethod:method
                                                       path:path
-                                            pathParameters:@{}
-                                           queryParameters:@{}
+                                            pathParameters:empty
+                                           queryParameters:empty
                                                    headers:headers
                                                       host:host
                                              remoteAddress:remoteAddress
                                              clientAddress:clientAddress
                                                     scheme:scheme
                                                       body:HTTPRequest.body
-                                                  deadline:[startedAt dateByAddingTimeInterval:configuration.requestTimeout]];
+                                                  deadline:[NSDate distantFuture]];
+    [request sk_setDeadlineTime:startedAt + configuration.requestTimeout];
     [request sk_prepareParametersForRoute:route query:query];
 
     __block atomic_bool didComplete = false;
@@ -1786,6 +1834,10 @@ inheritedTCPListener:(int)inheritedTCPListener
 - (BOOL)HTTPServerShouldInvokeRequestCallbacksInline:(id<SKHTTPServer>)server {
     (void)server;
     return YES;
+}
+
+- (BOOL)sk_buffersAllRequests {
+    return object_getClass(self) == [SKApplication class] && !_router.hasStreamingRoutes;
 }
 
 // Only streaming routes need the admission step; everything else is buffered
@@ -1879,7 +1931,7 @@ didReceiveRequestHeaders:(SKHTTPRequest *)HTTPRequest
         }
     }
 
-    NSDate *startedAt = [NSDate date];
+    NSTimeInterval startedAt = [NSDate timeIntervalSinceReferenceDate];
     unsigned long long requestID = [self nextOperationalRequestID];
     SKRequest *request = [[SKRequest alloc]
         initStreamingWithMethod:method path:path pathParameters:@{}
@@ -1887,7 +1939,7 @@ didReceiveRequestHeaders:(SKHTTPRequest *)HTTPRequest
         host:host remoteAddress:remoteAddress
         clientAddress:SKClientAddress(&origin, headers)
         scheme:scheme declaredBodyLength:HTTPRequest.declaredBodyLength
-        deadline:[startedAt dateByAddingTimeInterval:configuration.uploadReceiveTotalTimeout]];
+        deadline:[NSDate dateWithTimeIntervalSinceReferenceDate:startedAt + configuration.uploadReceiveTotalTimeout]];
     [request sk_prepareParametersForRoute:route query:query];
 
     NSObject *gate = [[NSObject alloc] init];
@@ -2244,12 +2296,12 @@ didReceiveWebSocketUpgrade:(SKHTTPRequest *)HTTPRequest
 
 - (void)logRequest:(SKRequest *)request
           response:(SKResponse *)response
-         startedAt:(NSDate *)startedAt
+         startedAt:(NSTimeInterval)startedAt
          requestID:(unsigned long long)requestID {
     if (!_activeConfiguration.logRequests) {
         return;
     }
-    NSTimeInterval duration = [[NSDate date] timeIntervalSinceDate:startedAt];
+    NSTimeInterval duration = [NSDate timeIntervalSinceReferenceDate] - startedAt;
     NSLog(@"ServerKit event=request_completed request_id=%llu method=\"%@\" path=\"%@\" status=%ld duration_ms=%.3f",
           requestID,
           SKLogEscapedValue(request.method),

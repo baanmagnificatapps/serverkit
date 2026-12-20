@@ -8,6 +8,7 @@
 #import "SKHTTPRequest.h"
 #import "SKHTTPResponse.h"
 #import "SKHTTPRequestParser.h"
+#import "SKHTTPRequest+Internal.h"
 #import "SKHTTPResponseSerializer.h"
 #import "SKHTTPWirePolicy.h"
 #import "SKWebSocket.h"
@@ -184,17 +185,28 @@ static const NSTimeInterval SKHTTPShutdownLingerTimeout = 0.2;
 }
 
 - (void)beginRequest {
-    SKHTTPRequestParserLimits limits = {
-        .maxRequestTargetBytes = self.configuration.maxRequestTargetBytes,
-        .maxRequestLineBytes = self.configuration.maxRequestLineBytes,
-        .maxRequestHeaderBytes = self.configuration.maxRequestHeaderBytes,
-        .maxRequestHeaderCount = self.configuration.maxRequestHeaderCount,
-        .maxRequestHeaderNameBytes = self.configuration.maxRequestHeaderNameBytes,
-        .maxRequestHeaderValueBytes = self.configuration.maxRequestHeaderValueBytes
-    };
-    self.parser = [[SKHTTPRequestParser alloc] initWithLimits:limits
-                                               allowedMethods:self.configuration.allowedHTTPMethods
-                                                remoteAddress:self.remoteAddress];
+    if (self.parser) {
+        if (![self.parser resetForNextRequest]) {
+            [self closeNow];
+            return;
+        }
+    } else {
+        SKHTTPRequestParserLimits limits = {
+            .maxRequestTargetBytes = self.configuration.maxRequestTargetBytes,
+            .maxRequestLineBytes = self.configuration.maxRequestLineBytes,
+            .maxRequestHeaderBytes = self.configuration.maxRequestHeaderBytes,
+            .maxRequestHeaderCount = self.configuration.maxRequestHeaderCount,
+            .maxRequestHeaderNameBytes = self.configuration.maxRequestHeaderNameBytes,
+            .maxRequestHeaderValueBytes = self.configuration.maxRequestHeaderValueBytes
+        };
+        self.parser = [[SKHTTPRequestParser alloc] initWithLimits:limits
+                                                   allowedMethods:self.configuration.allowedHTTPMethods
+                                                    remoteAddress:self.remoteAddress];
+        if (!self.parser) {
+            [self closeNow];
+            return;
+        }
+    }
     sk_enter(&_flow, SKHTTPConnectionPhaseHead, sk_now());
     self.requestHead = nil;
     sk_dispose(&_body);
@@ -516,9 +528,17 @@ static const NSTimeInterval SKHTTPShutdownLingerTimeout = 0.2;
 
 - (void)beginAdmission {
     SKHTTPTransportServer *server = self.server;
-    self.requestHead = self.parser.requestHead;
     sk_enter(&_flow, SKHTTPConnectionPhaseAdmission, sk_now());
     id<SKHTTPServerDelegate> delegate = server.delegate;
+    // Only skip the admission snapshot when the built-in delegate guarantees
+    // buffering and no body reservation or upload can fail before dispatch.
+    if (!self.parser.declaredBodyLength &&
+        [delegate respondsToSelector:@selector(sk_buffersAllRequests)] &&
+        [(id<SKHTTPBufferedDelegate>)delegate sk_buffersAllRequests]) {
+        [self applyAdmission:SKHTTPRequestBodyAdmissionBuffer receiver:nil limit:0 rejection:nil];
+        return;
+    }
+    self.requestHead = self.parser.requestHead;
     if (server == nil || ![delegate respondsToSelector:@selector(HTTPServer:didReceiveRequestHeaders:completion:)]) {
         [self applyAdmission:SKHTTPRequestBodyAdmissionBuffer receiver:nil limit:0 rejection:nil];
         return;
@@ -631,6 +651,12 @@ static const NSTimeInterval SKHTTPShutdownLingerTimeout = 0.2;
         self.reservedRequestBodyBytes = (NSUInteger)declared;
     }
     sk_enter(&_flow, SKHTTPConnectionPhaseBody, sk_now());
+    if (!declared) {
+        [self.parser resumeBody];
+        [self handleParserState];
+        [self rearmTimer];
+        return;
+    }
     __weak typeof(self) weakSelf = self;
     NSUInteger maximum = self.configuration.maxRequestBodyBytes;
     self.parser.bodyHandler = ^NSInteger(const uint8_t *bytes, NSUInteger length) {
@@ -655,17 +681,11 @@ static const NSTimeInterval SKHTTPShutdownLingerTimeout = 0.2;
 
 - (void)dispatchRequest {
     SKHTTPTransportServer *server = self.server;
-    SKHTTPRequest *head = self.requestHead;
     _flow.requests += 1;
     sk_enter(&_flow, SKHTTPConnectionPhaseHandler, sk_now());
     [self rearmTimer];
-    SKHTTPRequest *request = [[SKHTTPRequest alloc] initWithMethod:head.method
-                                                            target:head.target
-                                                           headers:head.headers
-                                                              body:SKTakeBuffer(&_body)
-                                                  HTTPMajorVersion:head.HTTPMajorVersion
-                                                  HTTPMinorVersion:head.HTTPMinorVersion
-                                                     remoteAddress:head.remoteAddress];
+    SKHTTPRequest *request = [self.parser bufferedRequestWithBody:SKTakeBuffer(&_body)];
+    if (!self.requestHead) self.requestHead = request;
     sk_dispose(&_body);
     self.parser.bodyHandler = nil;
     id<SKHTTPServerDelegate> delegate = server.delegate;

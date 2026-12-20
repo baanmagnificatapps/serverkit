@@ -90,6 +90,16 @@ static SKFuzzOutcome SKFuzzParse(const uint8_t *bytes, NSUInteger length, NSUInt
     SKHTTPRequestParser *parser = [[SKHTTPRequestParser alloc] initWithLimits:limits
                                                                allowedMethods:SKFuzzMethods()
                                                                 remoteAddress:@"127.0.0.1"];
+    // Compare one fresh parser with one previously used for an authenticated
+    // request. A second request must be independent of all prior state.
+    if (step == 1) {
+        const char *seed = "POST /prior?secret=1 HTTP/1.1\r\nHost: a\r\nAuthorization: old\r\nContent-Length: 1\r\n\r\n";
+        CHECK([parser consumeBytes:(const uint8_t *)seed length:strlen(seed)] == strlen(seed));
+        [parser resumeBody];
+        CHECK([parser consumeBytes:(const uint8_t *)"x" length:1] == 1);
+        CHECK([parser resetForNextRequest]);
+        CHECK(!parser.receivedAnyBytes && !parser.requestHead && !parser.hasContentLength);
+    }
     __block unsigned long long bodyBytes = 0;
     parser.bodyHandler = ^NSInteger(const uint8_t *body, NSUInteger bodyLength) {
         (void)body;

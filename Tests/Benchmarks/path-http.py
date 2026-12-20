@@ -1,4 +1,4 @@
-"""Run the matched loopback comparison. Supply original, optimized and Vapor binaries."""
+"""Run the matched loopback comparison. Supply two ServerKit builds and optionally Vapor."""
 import argparse
 import csv
 import http.client
@@ -87,20 +87,26 @@ def sample(name, binary, path, connections):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("original", "optimized", "vapor"):
-        parser.add_argument(name)
+    parser.add_argument("original")
+    parser.add_argument("optimized")
+    parser.add_argument("vapor", nargs="?")
+    parser.add_argument("--serverkit-only", action="store_true",
+                        help="Compare just the two ServerKit builds on all four routes")
     parser.add_argument("--confirm", action="store_true",
                         help="Run four extra paired /hello/bench rounds on ServerKit only")
     options = vars(parser.parse_args())
     confirm = options.pop("confirm")
-    builds = list(options.items())
+    serverkit_only = options.pop("serverkit_only")
+    if serverkit_only == bool(options["vapor"]):
+        parser.error("supply either a Vapor binary or --serverkit-only")
+    builds = [(key, value) for key, value in options.items() if value]
     writer = csv.writer(sys.stdout, lineterminator="\n")
     writer.writerow(["round", "build", "path", "connections", "req_s", "p99_ms", "http_errors", "socket_errors"])
     rounds = range(3, 7) if confirm else (1, 2)
     routes = ["/hello/bench"] if confirm else ROUTES
     for round_number in rounds:
         for i, (path, connections) in enumerate(itertools.product(routes, (50, 200))):
-            if confirm:
+            if confirm or serverkit_only:
                 order = builds[:2]
                 if (round_number - 3 + i) % 2:
                     order.reverse()

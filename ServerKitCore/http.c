@@ -342,6 +342,23 @@ void sk_free_headers(sk_header *headers, size_t count) {
     free(headers);
 }
 
+bool sk_parser_reset(sk_parser *p) {
+    if (!p || p->msg.state != SK_COMPLETE || p->body || p->context) return false;
+    sk_free_headers(p->msg.headers, p->msg.header_count);
+    p->msg = (sk_message){0};
+    p->capacity = 0;
+    sk_dispose(&p->name);
+    sk_dispose(&p->value);
+    // Never retain large targets on idle sockets. Clear even the unused tail
+    // before a shorter URL can be parsed into the same backing storage.
+    if (p->target.capacity > 4096) sk_dispose(&p->target);
+    if (p->target.bytes) memset(p->target.bytes, 0, p->target.capacity);
+    p->target.length = 0;
+    llhttp_init(&p->wire, HTTP_REQUEST, &p->settings);
+    p->wire.data = p;
+    return true;
+}
+
 void sk_parser_free(sk_parser *p) {
     if (!p) return;
     sk_free_headers(p->msg.headers, p->msg.header_count);

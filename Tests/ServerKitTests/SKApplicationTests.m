@@ -1,5 +1,6 @@
 #import <XCTest/XCTest.h>
 #import "SKPathSecurityTestCases.h"
+#import "ServerKitHTTP/Parser/SKHTTPRequestParser.h"
 #include <sys/stat.h>
 #import <ServerKit/ServerKit.h>
 
@@ -1052,6 +1053,10 @@ static SKResponse *SKInvokeRouteInline(SKRoute *route, SKRequest *request) {
     SKHTTPRequest *request = [[SKHTTPRequest alloc] initWithMethod:method target:target
         headers:headers body:[NSData data] HTTPMajorVersion:1 HTTPMinorVersion:1
         remoteAddress:@"127.0.0.1"];
+    return [self responseForHTTPRequest:request];
+}
+
+- (SKHTTPResponse *)responseForHTTPRequest:(SKHTTPRequest *)request {
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
     __block SKHTTPResponse *response = nil;
     [self.factory.delegate HTTPServer:self.factory.server didReceiveRequest:request
@@ -1060,8 +1065,140 @@ static SKResponse *SKInvokeRouteInline(SKRoute *route, SKRequest *request) {
         dispatch_semaphore_signal(done);
     }];
     XCTAssertEqual(dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC)), 0);
-    XCTAssertNotNil(response, @"%@", target);
+    XCTAssertNotNil(response, @"%@", request.target);
     return response;
+}
+
+- (SKHTTPRequest *)parsedRequestForTarget:(NSString *)target method:(NSString *)method {
+    SKHTTPRequestParser *parser = [[SKHTTPRequestParser alloc]
+        initWithLimits:(SKHTTPRequestParserLimits){8192, 8256, 32768, 100, 128, 8192}
+        allowedMethods:[NSSet setWithObject:method] remoteAddress:@"127.0.0.1"];
+    NSString *text = [NSString stringWithFormat:@"%@ %@ HTTP/1.1\r\nHost: localhost\r\n\r\n", method, target];
+    NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
+    [parser consumeBytes:data.bytes length:data.length];
+    [parser resumeBody];
+    if (parser.state != SKHTTPRequestParserStateComplete) return nil;
+    return [parser bufferedRequestWithBody:[NSData data]];
+}
+
+- (void)testVerifiedPathsApplyReservedPolicyBeforeRoutingAndMatchCustomTransport {
+    self.application.errorHandler.block = ^SKResponse *(SKRequest *request, SKErrorKind kind, NSException *exception) {
+        return [SKResponse text:@"reached app" status:418];
+    };
+    [self startApplication];
+    NSArray *reserved = @[@"env", @"server-info", @"server-status", @"actuator/env", @"actuator/configprops",
+        @"actuator/heapdump", @"actuator/logfile", @"actuator/mappings", @"actuator/shutdown",
+        @"debug/vars", @"debug/pprof", @"debug/pprof/heap", @"nested/id_rsa", @"nested/id_ed25519~",
+        @"config/database.yml", @".well-known/.hidden", @"appsettings.test.json", @"nested/file.env.bak"];
+    for (NSString *name in reserved) {
+        for (NSString *suffix in @[@"", @"/", @"?q=visible"]) {
+            NSString *path = [NSString stringWithFormat:@"/%@%@", name.uppercaseString, suffix];
+            SKHTTPRequest *parsed = [self parsedRequestForTarget:path method:@"GET"];
+            XCTAssertNotNil(parsed);
+            SKHTTPResponse *wire = [self responseForHTTPRequest:parsed];
+            SKHTTPResponse *custom = [self responseForTarget:path method:@"GET" headers:@{@"Host": @"localhost"}];
+            XCTAssertEqual(wire.statusCode, 404, @"%@", path);
+            XCTAssertEqual(wire.statusCode, custom.statusCode);
+            XCTAssertEqualObjects(wire.body, custom.body);
+        }
+    }
+    for (NSString *method in @[@"GET", @"HEAD", @"POST", @"PUT", @"DELETE", @"PATCH", @"OPTIONS"]) {
+        for (NSString *target in @[@"/env", @"/%65nv", @"/debug/%70prof/profile"]) {
+            SKHTTPRequest *parsed = [self parsedRequestForTarget:target method:method];
+            XCTAssertEqual([self responseForHTTPRequest:parsed].statusCode, 404, @"%@ %@", method, target);
+        }
+    }
+    for (NSString *target in @[@"/debug/pprofile", @"/api/env", @"/envs", @"/.well-known/ok",
+                               @"/a?x=/env", @"/caf%C3%A9", @"/actuator/env/other"]) {
+        XCTAssertEqual([self responseForHTTPRequest:[self parsedRequestForTarget:target method:@"GET"]].statusCode,
+                       418, @"%@", target);
+    }
+}
+
+- (void)testRetainedApplicationRequestsResolveLazyFieldsAfterParserReuse {
+    self.application.configuration.trustedProxyAddresses = [NSSet setWithObject:@"127.0.0.1"];
+    self.application.configuration.allowedHosts = [NSSet setWithArray:@[@"a.test", @"b.test"]];
+    NSMutableArray<SKRequest *> *saved = [NSMutableArray array];
+    [self.application get:@"/account/:id" asyncHandler:^(SKRequest *request, SKRouteCompletion completion) {
+        [saved addObject:request];
+        completion([SKResponse text:@"ok"]);
+    }];
+    [self startApplication];
+    SKHTTPRequestParser *parser = [[SKHTTPRequestParser alloc]
+        initWithLimits:(SKHTTPRequestParserLimits){8192, 8256, 32768, 100, 128, 8192}
+        allowedMethods:[NSSet setWithObject:@"GET"] remoteAddress:@"127.0.0.1"];
+    NSMutableArray<SKHTTPRequest *> *messages = [NSMutableArray array];
+    for (NSString *wire in @[
+        @"GET /account/one?q=first HTTP/1.1\r\nHost: b.test\r\nX-Forwarded-Host: a.test\r\n"
+         "X-Forwarded-Proto: https\r\nX-Forwarded-For: 192.0.2.1\r\nAuthorization: Bearer old\r\nCookie: id=one\r\n\r\n",
+        @"GET /account/denied HTTP/1.1\r\nHost: denied.test\r\n\r\n",
+        @"GET /account/two HTTP/1.1\r\nHost: b.test\r\n\r\n"
+    ]) {
+        NSData *data = [wire dataUsingEncoding:NSUTF8StringEncoding];
+        [parser consumeBytes:data.bytes length:data.length];
+        [parser resumeBody];
+        [messages addObject:[parser bufferedRequestWithBody:[NSData data]]];
+        XCTAssertTrue([parser resetForNextRequest]);
+    }
+    // Route only after recycling all the scratch storage. Read fields even later.
+    XCTAssertEqual([self responseForHTTPRequest:messages[0]].statusCode, 200);
+    XCTAssertEqual([self responseForHTTPRequest:messages[1]].statusCode, 421);
+    XCTAssertEqual([self responseForHTTPRequest:messages[2]].statusCode, 200);
+    [messages removeAllObjects];
+    XCTAssertEqual(saved.count, 2u);
+    SKRequest *first = saved.firstObject, *last = saved.lastObject;
+    XCTAssertEqualObjects(last.host, @"b.test");
+    XCTAssertEqualObjects(last.clientAddress, @"127.0.0.1");
+    XCTAssertEqualObjects(last.scheme, @"http");
+    XCTAssertEqualObjects(last.pathParameters[@"id"], @"two");
+    XCTAssertEqual(last.queryParameters.count, 0u);
+    XCTAssertEqual(last.cookies.count, 0u);
+    XCTAssertNil(last.headers[@"Authorization"]);
+    XCTAssertEqualObjects([last headerValueForName:@"Authorization"], @"");
+    XCTAssertEqualObjects(first.host, @"a.test");
+    XCTAssertEqualObjects(first.clientAddress, @"192.0.2.1");
+    XCTAssertEqualObjects(first.scheme, @"https");
+    XCTAssertEqualObjects(first.pathParameters[@"id"], @"one");
+    XCTAssertEqualObjects(first.queryParameters[@"q"], @"first");
+    XCTAssertEqualObjects(first.cookies[@"id"], @"one");
+    XCTAssertEqualObjects([first headerValueForName:@"authorization"], @"Bearer old");
+}
+
+- (void)testVerifiedRoutePrecedenceQueryBoundariesAndLazyDeadline {
+    __block SKRequest *saved;
+    self.application.configuration.requestTimeout = 30;
+    [self.application get:@"/item/:key" asyncHandler:^(SKRequest *request, SKRouteCompletion completion) {
+        saved = request;
+        completion([SKResponse text:@"first"]);
+    }];
+    [self.application get:@"/item/value" asyncHandler:^(SKRequest *request, SKRouteCompletion completion) {
+        completion([SKResponse text:@"second"]);
+    }];
+    [self startApplication];
+    SKHTTPRequest *literal = [self parsedRequestForTarget:@"/item/value?x=1" method:@"GET"];
+    XCTAssertEqualObjects([self responseForHTTPRequest:literal].body, [@"second" dataUsingEncoding:NSUTF8StringEncoding]);
+    XCTAssertNil(saved);
+    for (NSNumber *size in @[@6, @121, @122, @123, @300]) {
+        NSString *key = [@"value" stringByPaddingToLength:size.unsignedIntegerValue withString:@"x" startingAtIndex:0];
+        NSString *target = [NSString stringWithFormat:@"/item/%@?x=a%%2Fb?c", key];
+        SKHTTPRequest *parsed = [self parsedRequestForTarget:target method:@"GET"];
+        NSTimeInterval before = [NSDate timeIntervalSinceReferenceDate];
+        SKHTTPResponse *response = [self responseForHTTPRequest:parsed];
+        XCTAssertEqualObjects(response.body, [@"first" dataUsingEncoding:NSUTF8StringEncoding]);
+        XCTAssertEqualObjects(saved.pathParameters[@"key"], key);
+        XCTAssertEqualObjects(saved.queryParameters[@"x"], @"a/b?c");
+        XCTAssertEqualObjects(saved.method, @"GET");
+        XCTAssertEqualObjects(saved.scheme, @"http");
+        XCTAssertFalse(saved.isExpired);
+        NSDate *dates[8];
+        NSDate *__strong *slots = dates;
+        dispatch_apply(8, dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^(size_t i) {
+            slots[i] = saved.deadline;
+        });
+        for (NSUInteger i = 0; i < 8; i++) XCTAssertTrue(dates[i] == saved.deadline);
+        XCTAssertGreaterThanOrEqual(saved.deadline.timeIntervalSinceReferenceDate, before + 30);
+        XCTAssertLessThanOrEqual(saved.deadline.timeIntervalSinceReferenceDate, [NSDate timeIntervalSinceReferenceDate] + 30);
+    }
 }
 
 - (void)testRacingRouteCompletionsDeliverOneResponse {

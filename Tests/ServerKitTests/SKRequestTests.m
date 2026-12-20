@@ -70,6 +70,128 @@
 
 @implementation SKRequestTests
 
+- (SKHTTPRequestParser *)reuseParser {
+    return [[SKHTTPRequestParser alloc]
+        initWithLimits:(SKHTTPRequestParserLimits){8192, 8256, 16384, 8, 128, 1024}
+        allowedMethods:[NSSet setWithArray:@[@"GET", @"POST"]] remoteAddress:@"127.0.0.1"];
+}
+
+- (void)testParserResetPreservesRetainedSnapshotsAndForgetsSensitiveInput {
+    SKHTTPRequest *first, *head;
+    @autoreleasepool {
+        SKHTTPRequestParser *parser = [self reuseParser];
+        XCTAssertFalse([parser resetForNextRequest]);
+        const char *wire = "POST /private/user?secret=yes HTTP/1.1\r\nHost: first.test\r\n"
+            "Cookie: sid=private\r\nAuthorization: Bearer old\r\nX-Token: old\r\nContent-Length: 4\r\n\r\n";
+        for (const char *c = wire; *c; c++) {
+            XCTAssertEqual([parser consumeBytes:(const uint8_t *)c length:1], 1u);
+        }
+        XCTAssertEqual(parser.state, SKHTTPRequestParserStateHeadersComplete);
+        XCTAssertFalse([parser resetForNextRequest]);
+        head = parser.requestHead;
+        NSMutableData *body = [NSMutableData data];
+        parser.bodyHandler = ^NSInteger(const uint8_t *bytes, NSUInteger count) {
+            [body appendBytes:bytes length:count];
+            return 0;
+        };
+        [parser resumeBody];
+        XCTAssertFalse([parser resetForNextRequest]);
+        XCTAssertEqual([parser consumeBytes:(const uint8_t *)"dataGET" length:7], 4u);
+        first = [parser bufferedRequestWithBody:body];
+        [body setLength:0];
+        for (NSUInteger i = 0; i < 64; i++) {
+            @autoreleasepool {
+                XCTAssertTrue([parser resetForNextRequest]);
+                XCTAssertNil(parser.requestHead);
+                XCTAssertFalse(parser.receivedAnyBytes);
+                XCTAssertEqual(parser.headBytes, 0u);
+                XCTAssertFalse(parser.hasContentLength);
+                XCTAssertEqual(parser.declaredBodyLength, 0u);
+                XCTAssertNil(parser.bodyHandler);
+                XCTAssertNil(parser.webSocketKey);
+                XCTAssertEqual(parser.offeredSubprotocols.count, 0u);
+                XCTAssertNil(parser.failureReason);
+                NSString *target = i % 2 ? @"/" : [@"/" stringByPaddingToLength:6000 withString:@"a" startingAtIndex:0];
+                NSString *text = [NSString stringWithFormat:@"GET %@ HTTP/1.0\r\nHost: next.test\r\n\r\n", target];
+                NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
+                XCTAssertEqual([parser consumeBytes:data.bytes length:data.length], data.length);
+                [parser resumeBody];
+                SKHTTPRequest *next = [parser bufferedRequestWithBody:[NSData data]];
+                XCTAssertEqualObjects(next.target, target);
+                XCTAssertEqualObjects(next.method, @"GET");
+                XCTAssertEqual(next.HTTPMinorVersion, 0u);
+                XCTAssertEqual(next.headers.count, 1u);
+                XCTAssertEqualObjects(SKHTTPHeaderValue(next.headers, @"host"), @"next.test");
+                XCTAssertNil(SKHTTPHeaderValue(next.headers, @"Authorization"));
+                XCTAssertNil(next.headers[@"Cookie"]);
+                XCTAssertEqual(next.body.length, 0u);
+            }
+        }
+    }
+    XCTAssertEqualObjects(first.method, @"POST");
+    XCTAssertEqualObjects(first.target, @"/private/user?secret=yes");
+    XCTAssertEqualObjects(first.body, [@"data" dataUsingEncoding:NSUTF8StringEncoding]);
+    XCTAssertEqual(first.HTTPMinorVersion, 1u);
+    XCTAssertEqualObjects(head.target, first.target);
+    XCTAssertThrows((void)head.body);
+    XCTAssertEqual(head.declaredBodyLength, 4u);
+    XCTAssertEqualObjects(SKHTTPHeaderValue(head.headers, @"authorization"), @"Bearer old");
+    XCTAssertEqualObjects(SKHTTPHeaderValue(first.headers, @"cookie"), @"sid=private");
+    XCTAssertEqualObjects(first.headers[@"X-Token"], @"old");
+    NSUInteger count = 0;
+    for (NSString *name in first.headers) {
+        XCTAssertNotNil(head.headers[name]);
+        count++;
+    }
+    XCTAssertEqual(count, 5u);
+}
+
+- (void)testParserResetCannotRecoverRejectedOrUpgradedMessagesAndPreservesLimits {
+    NSDictionary *cases = @{
+        @"DELETE / HTTP/1.1\r\nHost: b\r\n\r\n": @405,
+        @"GET /%252e HTTP/1.1\r\nHost: b\r\n\r\n": @400,
+        @"GET / HTTP/1.1\r\n\r\n": @400,
+        @"GET / HTTP/1.1\r\nHost: x\r\nHost: y\r\n\r\n": @400,
+        @"GET / HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\nTransfer-Encoding: chunked\r\n\r\n": @400,
+        @"GET / HTTP/1.1\r\nHost: x\r\na: 1\r\nb: 2\r\nc: 3\r\nd: 4\r\ne: 5\r\nf: 6\r\ng: 7\r\nh: 8\r\n\r\n": @431,
+        @"GET / HTTP/1.1\r\nHost: b\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+         "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n": @0
+    };
+    for (NSString *message in cases) {
+        SKHTTPRequestParser *parser = [self reuseParser];
+        const char *wire = "GET / HTTP/1.1\r\nHost: a\r\n\r\n";
+        [parser consumeBytes:(const uint8_t *)wire length:strlen(wire)];
+        [parser resumeBody];
+        XCTAssertTrue([parser resetForNextRequest]);
+        NSData *data = [message dataUsingEncoding:NSUTF8StringEncoding];
+        [parser consumeBytes:data.bytes length:data.length];
+        NSInteger status = [cases[message] integerValue];
+        XCTAssertEqual(parser.state, status ? SKHTTPRequestParserStateFailed : SKHTTPRequestParserStateUpgrade);
+        XCTAssertEqual(parser.failureStatus, status, @"%@", message);
+        XCTAssertFalse([parser resetForNextRequest]);
+    }
+}
+
+- (void)testScalarAndCustomMethodAndSchemeRetainImmutableValues {
+    for (NSString *verb in @[@"GET", @"HEAD", @"POST", @"PUT", @"DELETE", @"PATCH", @"OPTIONS", @"propfind"]) {
+        NSMutableString *method = [verb mutableCopy];
+        NSMutableString *scheme = [([verb isEqualToString:@"propfind"] ? @"WS" : @"https") mutableCopy];
+        NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:300];
+        SKRequest *request = [[SKRequest alloc] initWithMethod:method path:@"/" pathParameters:@{}
+            queryParameters:@{} headers:@{} host:@"test" remoteAddress:@"local" clientAddress:@"client"
+            scheme:scheme body:[NSData data] deadline:deadline];
+        SKHTTPRequest *wire = [[SKHTTPRequest alloc] initWithMethod:method target:@"/" headers:@{}
+            body:[NSData data] HTTPMajorVersion:1 HTTPMinorVersion:1 remoteAddress:@"local"];
+        [method setString:@"OTHER"];
+        [scheme setString:@"http"];
+        XCTAssertEqualObjects(request.method, verb.uppercaseString);
+        XCTAssertEqualObjects(wire.method, verb.uppercaseString);
+        XCTAssertEqualObjects(request.scheme, ([verb isEqualToString:@"propfind"] ? @"ws" : @"https"));
+        XCTAssertTrue(request.deadline == deadline);
+        XCTAssertFalse(request.isExpired);
+    }
+}
+
 - (void)testCachedWireHeaderIsReleasedWithItsSnapshot {
     __weak NSString *cached = nil;
     @autoreleasepool {

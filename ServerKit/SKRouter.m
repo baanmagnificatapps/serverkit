@@ -2,7 +2,7 @@
 #import "SKRouter.h"
 #include "ServerKitCore/routes.h"
 #import "SKRoute+Internal.h"
-#import <ServerKitHTTP/SKHTTPRequest.h>
+#import "ServerKitHTTP/SKHTTPRequest+Internal.h"
 
 @interface SKRouter ()
 @property (nonatomic, strong) NSMutableArray<SKRoute *> *routes;
@@ -92,6 +92,19 @@
         !sk_http_path(bytes, length)) return nil;
     if (memchr(bytes, '%', length) && ![SKHTTPRequest isValidPath:path]) return nil;
 
+    SKRoute *matched = [self sk_matchVerb:verb method:upperMethod bytes:bytes routes:routes];
+    [matched capturePath:path bytes:bytes parameters:parameters];
+    return matched;
+}
+
+// The application captures parameters lazily, using its own immutable path.
+- (SKRoute *)sk_routeForVerifiedPath:(const SKVerifiedPath *)path {
+    return [self sk_matchVerb:SKVerbBytes(path->verb) method:SKVerbName(path->verb)
+                        bytes:path->path routes:_frozenRoutes ?: _routes];
+}
+
+- (SKRoute *)sk_matchVerb:(const char *)verb method:(NSString *)upperMethod
+                    bytes:(const char *)bytes routes:(NSArray<SKRoute *> *)routes {
     SKRoute *matched = nil;
     if (_index) {
         size_t rank = sk_routes_find(_index, verb, bytes);
@@ -104,7 +117,6 @@
             }
         }
     }
-    [matched capturePath:path bytes:bytes parameters:parameters];
     return matched;
 }
 

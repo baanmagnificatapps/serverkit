@@ -59,6 +59,11 @@ typedef NSInteger (^SKHTTPRequestParserBodyHandler)(const uint8_t *bytes, NSUInt
 
 @property (nonatomic, copy, nullable) SKHTTPRequestParserBodyHandler bodyHandler;
 
+/// Create a separate buffered snapshot without ever mutating an admission request.
+- (SKHTTPRequest *)bufferedRequestWithBody:(NSData *)body;
+/// Reuse only after successful completion, on the connection queue.
+- (BOOL)resetForNextRequest;
+
 /// Parses bytes in the Head or Body state and returns how many were consumed.
 /// Parsing stops at HeadersComplete, Complete, Upgrade, and Failed.
 - (NSUInteger)consumeBytes:(const uint8_t *)bytes length:(NSUInteger)length;

@@ -1,6 +1,6 @@
 #import "SKHTTPRequestParser.h"
 
-#import "SKHTTPRequest.h"
+#import "SKHTTPRequest+Internal.h"
 #import "SKHTTPWirePolicy.h"
 
 @implementation SKHTTPRequestParser {
@@ -9,10 +9,12 @@
     NSSet<NSString *> *_allowedMethods;
     NSString *_remoteAddress;
     NSString *_externalFailure;
+    NSDictionary *_headers;
+    SKHTTPRequest *_requestHead;
 }
 
 static bool SKMethodAllowed(void *context, const char *method) {
-    return [(__bridge NSSet *)context containsObject:@(method)];
+    return [(__bridge NSSet *)context containsObject:SKWireMethod(method)];
 }
 
 - (instancetype)initWithLimits:(SKHTTPRequestParserLimits)limits
@@ -54,26 +56,43 @@ static int SKDeliverBody(void *context, const uint8_t *bytes, size_t n) {
 
 - (NSUInteger)consumeBytes:(const uint8_t *)bytes length:(NSUInteger)length {
     size_t consumed = sk_parse(_core, bytes, length, SKDeliverBody, (__bridge void *)self);
-    if (_requestHead || (_msg->state != SK_ADMIT && _msg->state != SK_UPGRADE)) return consumed;
-    NSString *method = @(_msg->method);
-    NSString *target = @(_msg->target);
-    if (strchr(_msg->target, '%') && ![SKHTTPRequest isValidRequestTarget:target method:method]) {
+    if (_headers || (_msg->state != SK_ADMIT && _msg->state != SK_UPGRADE)) return consumed;
+    if (strchr(_msg->target, '%') &&
+        ![SKHTTPRequest isValidRequestTarget:@(_msg->target) method:SKWireMethod(_msg->method)]) {
         sk_reject(_core, 400, "Invalid request target.");
         return consumed;
     }
-    NSDictionary *headers = SKTakeHTTPHeaders(_core);
+    _headers = SKTakeHTTPHeaders(_core);
     if (_msg->state == SK_UPGRADE) {
-        _webSocketKey = headers[@"Sec-WebSocket-Key"];
-        _offeredSubprotocols = [SKHTTPHeaderListMembers(headers[@"Sec-WebSocket-Protocol"]) copy];
+        _webSocketKey = _headers[@"Sec-WebSocket-Key"];
+        _offeredSubprotocols = [SKHTTPHeaderListMembers(_headers[@"Sec-WebSocket-Protocol"]) copy];
     }
-    _requestHead = [[SKHTTPRequest alloc] initStreamingWithMethod:method
-                                                          target:target
-                                                         headers:headers
-                                              declaredBodyLength:_msg->content_length
-                                                HTTPMajorVersion:_msg->major
-                                                HTTPMinorVersion:_msg->minor
-                                                   remoteAddress:_remoteAddress];
     return consumed;
+}
+
+- (SKHTTPRequest *)requestHead {
+    if (!_requestHead && _headers) {
+        _requestHead = [[SKHTTPRequest alloc] initStreamingWithMethod:SKWireMethod(_msg->method)
+            target:@(_msg->target) headers:_headers declaredBodyLength:_msg->content_length
+            HTTPMajorVersion:_msg->major HTTPMinorVersion:_msg->minor remoteAddress:_remoteAddress];
+    }
+    return _requestHead;
+}
+
+- (SKHTTPRequest *)bufferedRequestWithBody:(NSData *)body {
+    NSAssert(_msg->state == SK_COMPLETE && _headers, @"Request is incomplete");
+    return [SKHTTPRequest sk_bufferedMessage:_msg headers:_headers body:body remoteAddress:_remoteAddress];
+}
+
+- (BOOL)resetForNextRequest {
+    if (!sk_parser_reset(_core)) return NO;
+    _bodyHandler = nil;
+    _externalFailure = nil;
+    _requestHead = nil;
+    _headers = nil;
+    _webSocketKey = nil;
+    _offeredSubprotocols = @[];
+    return YES;
 }
 
 @end

@@ -1,5 +1,6 @@
 #import "../Platform/SKJSON.h"
 #import "SKRequest.h"
+#import "ServerKitHTTP/SKHTTPRequest+Internal.h"
 #import "ServerKitHTTP/Parser/SKHTTPWirePolicy.h"
 
 #import "SKContent.h"
@@ -41,6 +42,11 @@ static NSDictionary *SKQueryParameters(NSString *query) {
 @implementation SKRequest
 
 {
+    SKHTTPVerb _verb;
+    BOOL _secure;
+    NSString *_customMethod, *_customScheme;
+    NSTimeInterval _deadlineTime;
+    NSDate *_deadline;
     NSData *_storedBody;
     SKRequestPathCapture _pathCapture;
     NSString *_rawQuery;
@@ -48,6 +54,30 @@ static NSDictionary *SKQueryParameters(NSString *query) {
     id _jsonBody;
     NSError *_jsonBodyError;
     BOOL _parsedJSON;
+}
+
+- (void)sk_setMethod:(NSString *)method scheme:(NSString *)scheme {
+    _verb = SKVerbForName(method);
+    if (!_verb) _customMethod = [[method uppercaseString] copy];
+    _secure = [scheme isEqualToString:@"https"];
+    if (!_secure && scheme.length && ![scheme isEqualToString:@"http"])
+        _customScheme = [scheme.lowercaseString copy];
+}
+
+- (NSString *)method { return SKVerbName(_verb) ?: _customMethod; }
+- (NSString *)scheme { return _customScheme ?: (_secure ? @"https" : @"http"); }
+
+// Set once before publishing a buffered request to middleware or a handler.
+- (void)sk_setDeadlineTime:(NSTimeInterval)time {
+    _deadlineTime = time;
+    _deadline = nil;
+}
+
+- (NSDate *)deadline {
+    @synchronized (self) {
+        if (!_deadline) _deadline = [NSDate dateWithTimeIntervalSinceReferenceDate:_deadlineTime];
+        return _deadline;
+    }
 }
 
 - (instancetype)initWithMethod:(NSString *)method
@@ -109,7 +139,7 @@ static NSDictionary *SKQueryParameters(NSString *query) {
                       deadline:(NSDate *)deadline {
     self = [super init];
     if (self) {
-        _method = [[method uppercaseString] copy];
+        [self sk_setMethod:method scheme:scheme];
         _path = [path copy] ?: @"/";
         _pathParameters = [pathParameters copy] ?: @{};
         _queryParameters = [queryParameters copy] ?: @{};
@@ -117,11 +147,11 @@ static NSDictionary *SKQueryParameters(NSString *query) {
         _host = [host copy] ?: @"";
         _remoteAddress = [remoteAddress copy] ?: @"";
         _clientAddress = clientAddress.length > 0 ? [clientAddress copy] : _remoteAddress;
-        _scheme = scheme.length > 0 ? [scheme.lowercaseString copy] : @"http";
         _storedBody = [body copy] ?: [NSData data];
         _bodyMode = SKRequestBodyModeBuffered;
         _declaredBodyLength = _storedBody.length;
         _deadline = deadline ?: [NSDate distantFuture];
+        _deadlineTime = _deadline.timeIntervalSinceReferenceDate;
     }
     return self;
 }
@@ -139,7 +169,7 @@ static NSDictionary *SKQueryParameters(NSString *query) {
                                 deadline:(NSDate *)deadline {
     self = [super init];
     if (self) {
-        _method = [[method uppercaseString] copy];
+        [self sk_setMethod:method scheme:scheme];
         _path = [path copy] ?: @"/";
         _pathParameters = [pathParameters copy] ?: @{};
         _queryParameters = [queryParameters copy] ?: @{};
@@ -147,10 +177,10 @@ static NSDictionary *SKQueryParameters(NSString *query) {
         _host = [host copy] ?: @"";
         _remoteAddress = [remoteAddress copy] ?: @"";
         _clientAddress = clientAddress.length > 0 ? [clientAddress copy] : _remoteAddress;
-        _scheme = scheme.length > 0 ? [scheme.lowercaseString copy] : @"http";
         _bodyMode = SKRequestBodyModeStreaming;
         _declaredBodyLength = declaredBodyLength;
         _deadline = deadline ?: [NSDate distantFuture];
+        _deadlineTime = _deadline.timeIntervalSinceReferenceDate;
     }
     return self;
 }
@@ -287,7 +317,7 @@ static NSDictionary *SKQueryParameters(NSString *query) {
 }
 
 - (BOOL)isExpired {
-    return [self.deadline timeIntervalSinceNow] <= 0.0;
+    return [NSDate timeIntervalSinceReferenceDate] >= _deadlineTime;
 }
 
 - (void)sk_attachSession:(SKSession *)session {

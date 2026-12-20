@@ -22,13 +22,15 @@ typedef struct {
     const char *error;
 } sk_message;
 
-// The parser owns all strings until destruction or explicit header transfer. Body spans are borrowed only
+// The parser owns all strings until reset, destruction or explicit header transfer. Body spans are borrowed only
 // during the callback. Return zero to continue or an HTTP error to reject.
 typedef int (*sk_body_fn)(void *, const uint8_t *, size_t);
 typedef struct sk_parser sk_parser;
 typedef bool (*sk_method_policy)(void *, const char *);
 void sk_parser_method_policy(sk_parser *p, sk_method_policy allow, void *context);
 sk_parser *sk_parser_new(sk_http_limits limits);
+// Only completed messages can be recycled. Configuration and method policy survive.
+bool sk_parser_reset(sk_parser *p);
 void sk_parser_free(sk_parser *p);
 const sk_message *sk_parser_message(const sk_parser *p);
 size_t sk_parse(sk_parser *p, const uint8_t *bytes, size_t n, sk_body_fn body, void *context);

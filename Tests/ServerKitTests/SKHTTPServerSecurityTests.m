@@ -145,6 +145,9 @@ static uint64_t SKTestPhysicalFootprint(void) {
 @property (atomic, copy) NSData *responseBody;
 @property (atomic, copy) NSArray<NSString *> *responseSetCookies;
 @property (atomic, copy) NSString *lastRequestTarget;
+@property (atomic, assign) BOOL retainCallbacks;
+@property (atomic, strong) SKHTTPRequest *retainedRequest;
+@property (atomic, copy) SKHTTPResponseCompletion retainedCompletion;
 @property (atomic, assign) BOOL streamRequests;
 @property (atomic, assign) unsigned long long streamLimit;
 @property (nonatomic, strong) NSMutableData *streamData;
@@ -223,6 +226,9 @@ static uint64_t SKTestPhysicalFootprint(void) {
     self.responseBody = nil;
     self.responseSetCookies = nil;
     self.lastRequestTarget = nil;
+    self.retainCallbacks = NO;
+    self.retainedRequest = nil;
+    self.retainedCompletion = nil;
     self.streamRequests = NO;
     self.streamLimit = 0;
     self.streamData = nil;
@@ -620,6 +626,10 @@ didReceiveRequestHeaders:(SKHTTPRequest *)request
         completion:(SKHTTPResponseCompletion)completion {
     self.receivedRequestCount += 1;
     self.lastRequestTarget = request.target;
+    if (self.retainCallbacks) {
+        self.retainedRequest = request;
+        self.retainedCompletion = completion;
+    }
     self.lastCallbackQueueLabel = @(dispatch_queue_get_label(DISPATCH_CURRENT_QUEUE_LABEL));
     if (self.shouldBlockResponse) {
         dispatch_semaphore_signal(self.handlerStarted);
@@ -1390,12 +1400,98 @@ didReceiveRequestHeaders:(SKHTTPRequest *)request
     NSString *firstResponse = [self readSingleHTTPResponseFromSocket:lingering];
     XCTAssertEqual([self statusCodeFromResponse:firstResponse], 200);
 
-    // The first socket stays open, so the server is still lingering on it.
+    // The client can read the last byte before the server has entered
+    // lingering close. Observe that transition while the first socket is open.
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:1];
+    NSDictionary *state = [self synchronousStatistics];
+    while (![state[@"lingering_connections"] unsignedIntegerValue] && deadline.timeIntervalSinceNow > 0) {
+        [NSThread sleepForTimeInterval:0.001];
+        state = [self synchronousStatistics];
+    }
+    XCTAssertEqualObjects(state[@"lingering_connections"], @1);
+    XCTAssertEqualObjects(state[@"active_connections"], @0);
     NSString *secondResponse = [self sendRawRequest:@"GET /second HTTP/1.1\r\nHost: localhost\r\n\r\n"
                                       shutdownWrite:YES];
     XCTAssertEqual([self statusCodeFromResponse:secondResponse], 200);
     XCTAssertEqual(self.receivedRequestCount, (NSUInteger)2);
     close(lingering);
+}
+
+- (void)testKeepAliveSwitchesBetweenStreamingAndBufferedBodies {
+    SKHTTPServerConfiguration *configuration = [SKHTTPServerConfiguration defaultConfiguration];
+    configuration.maxKeepAliveRequests = 3;
+    self.streamRequests = YES;
+    self.streamLimit = 16;
+    self.retainCallbacks = YES;
+    [self startServerWithConfiguration:configuration];
+    int fd = [self openConnectedSocketWithReceiveTimeout:3.0];
+    [self sendString:@"POST /upload HTTP/1.1\r\nHost: a.test\r\nX-Secret: first\r\nContent-Length: 4\r\n\r\ndata"
+            toSocket:fd];
+    XCTAssertEqual([self statusCodeFromResponse:[self readSingleHTTPResponseFromSocket:fd]], 200);
+    NSData *first = self.streamData;
+    self.streamRequests = NO;
+    [self sendString:@"POST /next HTTP/1.1\r\nHost: b.test\r\nContent-Length: 1\r\n\r\nb" toSocket:fd];
+    XCTAssertEqual([self statusCodeFromResponse:[self readSingleHTTPResponseFromSocket:fd]], 200);
+    SKHTTPRequest *buffered = self.retainedRequest;
+    self.streamRequests = YES;
+    [self sendString:@"POST /last HTTP/1.1\r\nHost: c.test\r\nContent-Length: 2\r\n\r\ncc" toSocket:fd];
+    XCTAssertEqual([self statusCodeFromResponse:[self responseForSocketAndClose:fd]], 200);
+    XCTAssertEqualObjects(first, [@"data" dataUsingEncoding:NSUTF8StringEncoding]);
+    XCTAssertEqualObjects(buffered.body, [@"b" dataUsingEncoding:NSUTF8StringEncoding]);
+    XCTAssertEqualObjects(buffered.target, @"/next");
+    XCTAssertNil(buffered.headers[@"X-Secret"]);
+    XCTAssertEqualObjects(self.streamData, [@"cc" dataUsingEncoding:NSUTF8StringEncoding]);
+    XCTAssertEqual(self.headerCallbackCount, 3u);
+    XCTAssertEqual(self.receivedRequestCount, 1u);
+    XCTAssertEqual(self.streamCancellations, 0u);
+}
+
+- (void)testKeepAliveSeparatesRequestsAndIgnoresLateCompletion {
+    SKHTTPServerConfiguration *configuration = [SKHTTPServerConfiguration defaultConfiguration];
+    configuration.maxKeepAliveRequests = 3;
+    self.handlerStarted = dispatch_semaphore_create(0);
+    self.releaseHandler = dispatch_semaphore_create(0);
+    self.retainCallbacks = YES;
+    [self startServerWithConfiguration:configuration];
+    int fd = [self openConnectedSocketWithReceiveTimeout:3.0];
+    [self sendString:@"POST /a?token=first HTTP/1.1\r\nHost: a.test\r\nAuthorization: Bearer one\r\n"
+                      "Cookie: id=one\r\nX-Only-First: 1\r\nContent-Length: 6\r\n\r\nsecret" toSocket:fd];
+    XCTAssertEqual([self statusCodeFromResponse:[self readSingleHTTPResponseFromSocket:fd]], 200);
+    SKHTTPRequest *first = self.retainedRequest;
+    SKHTTPResponseCompletion late = self.retainedCompletion;
+    XCTAssertNotNil(late);
+
+    self.shouldBlockResponse = YES;
+    [self sendString:@"GET /b HTTP/1.1\r\nHost: b.test\r\n\r\n" toSocket:fd];
+    XCTAssertEqual(dispatch_semaphore_wait(self.handlerStarted, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC)), 0);
+    SKHTTPRequest *second = self.retainedRequest;
+    if (late) late([SKHTTPResponse text:@"secret" statusCode:409]);
+    self.shouldBlockResponse = NO;
+    dispatch_semaphore_signal(self.releaseHandler);
+    NSString *response = [self readSingleHTTPResponseFromSocket:fd];
+    XCTAssertEqual([self statusCodeFromResponse:response], 200);
+    XCTAssertFalse([response containsString:@"secret"]);
+    [self sendString:@"POST /c HTTP/1.1\r\nHost: c.test\r\nCookie: id=three\r\nContent-Length: 1\r\n\r\nx" toSocket:fd];
+    XCTAssertEqual([self statusCodeFromResponse:[self responseForSocketAndClose:fd]], 200);
+    SKHTTPRequest *third = self.retainedRequest;
+    XCTAssertEqual(self.headerCallbackCount, 3u);
+    XCTAssertEqual(self.receivedRequestCount, 3u);
+    XCTAssertEqualObjects(first.target, @"/a?token=first");
+    XCTAssertEqualObjects(first.headers[@"Authorization"], @"Bearer one");
+    XCTAssertEqualObjects(first.headers[@"Cookie"], @"id=one");
+    XCTAssertEqualObjects(first.body, [@"secret" dataUsingEncoding:NSUTF8StringEncoding]);
+    XCTAssertEqualObjects(second.method, @"GET");
+    XCTAssertEqualObjects(second.target, @"/b");
+    XCTAssertEqual(second.headers.count, 1u);
+    XCTAssertEqualObjects(second.headers[@"Host"], @"b.test");
+    XCTAssertNil(second.headers[@"Authorization"]);
+    XCTAssertNil(second.headers[@"Cookie"]);
+    XCTAssertEqual(second.body.length, 0u);
+    XCTAssertEqualObjects(third.headers[@"Cookie"], @"id=three");
+    XCTAssertNil(third.headers[@"X-Only-First"]);
+    XCTAssertNil(third.headers[@"Authorization"]);
+    XCTAssertEqualObjects(third.body, [@"x" dataUsingEncoding:NSUTF8StringEncoding]);
+    self.retainedCompletion = nil;
 }
 
 - (void)testKeepAliveAllowsSequentialRequestsUntilRequestLimit {
