@@ -1,4 +1,6 @@
 #import "Platform/SKBridge.h"
+#import "../Platform/SKJSON.h"
+#import "SKApplication+InspectionInternal.h"
 #import "../Platform/SKPlatform.h"
 #import "SKApplication.h"
 
@@ -250,6 +252,7 @@ typedef void (^SKStreamingRouteGroupRegistrar)(NSString *method,
 @property (nonatomic, strong) NSMutableArray<SKShutdownHandler> *shutdownHandlers;
 @property (nonatomic, strong) SKRouter *webSocketRouter;
 @property (nonatomic, copy) NSString *registeringBuilder;
+@property (nonatomic, strong) NSMutableArray<SKToolInspector> *toolInspectors;
 @property (nonatomic, strong) NSLock *webSocketLock;
 @property (nonatomic, strong) NSMutableDictionary<NSValue *, SKApplicationWebSocketSession *> *pendingWebSocketSessions;
 @property (nonatomic, strong) NSMutableDictionary<NSUUID *, SKApplicationWebSocketSession *> *webSocketSessions;
@@ -671,6 +674,15 @@ static NSString *SKClientAddress(const SKRequestOrigin *origin, NSDictionary *he
     }
     NSArray *args = NSProcessInfo.processInfo.arguments;
     if (args.count > 1 && [args[1] isEqual:@"routes"]) {
+        if (args.count == 3 && [args[2] isEqual:@"--json"]) {
+            NSArray *routes = SKDescribeRoutes(self.router.registeredRoutes, self.webSocketRouter.registeredRoutes,
+                                               self.activeMiddleware ?: self.middleware);
+            NSMutableArray *tools = [NSMutableArray array];
+            for (SKToolInspector inspect in self.toolInspectors) [tools addObjectsFromArray:inspect()];
+            NSData *data = SKJSONDataWithObject(@{@"routes": routes, @"tools": tools}, 0, NULL);
+            if (!data || fwrite(data.bytes, 1, data.length, stdout) != data.length) return 1;
+            return putchar('\n') == EOF ? 1 : 0;
+        }
         return fputs(self.routeListing.UTF8String, stdout) < 0 ? 1 : 0;
     }
     NSDictionary *env = self.environment.variables;
@@ -797,6 +809,13 @@ streamHandler:(SKStreamingRouteHandler)handler {
 - (void)put:(NSString *)path middleware:(NSArray<id<SKMiddleware>> *)middleware
 streamHandler:(SKStreamingRouteHandler)handler {
     [self registerRouteForMethod:@"PUT" path:path streamHandler:handler middleware:middleware];
+}
+
+- (void)sk_registerToolInspector:(SKToolInspector)inspector {
+    NSArray *args = NSProcessInfo.processInfo.arguments;
+    if (args.count != 3 || ![args[1] isEqual:@"routes"] || ![args[2] isEqual:@"--json"]) return;
+    if (!self.toolInspectors) self.toolInspectors = [NSMutableArray array];
+    [self.toolInspectors addObject:[inspector copy]];
 }
 
 - (NSString *)routeListing {

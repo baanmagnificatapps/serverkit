@@ -367,6 +367,27 @@ static BOOL MCPValidateSchemaValue(id value,
     return snapshot;
 }
 
+- (NSArray<NSDictionary *> *)toolDefinitions {
+    NSDictionary<NSString *, MCPTool *> *snapshot = [self toolSnapshot];
+    NSArray *names = [[snapshot allKeys] sortedArrayUsingSelector:@selector(compare:)];
+    NSMutableArray *tools = [NSMutableArray arrayWithCapacity:names.count];
+    for (NSString *name in names) {
+        MCPTool *tool = snapshot[name];
+        NSMutableDictionary *definition = [@{
+            @"name": tool.name,
+            @"description": tool.toolDescription,
+            @"inputSchema": tool.inputSchema,
+        } mutableCopy];
+        if (tool.title.length > 0) definition[@"title"] = tool.title;
+        if (tool.outputSchema != nil) definition[@"outputSchema"] = tool.outputSchema;
+        if (tool.annotations != nil) definition[@"annotations"] = tool.annotations;
+        if (tool.securitySchemes != nil) definition[@"securitySchemes"] = tool.securitySchemes;
+        if (tool.metadata != nil) definition[@"_meta"] = tool.metadata;
+        [tools addObject:definition];
+    }
+    return tools;
+}
+
 - (NSDictionary<NSString *, id> *)initializeResultForParams:(NSDictionary *)params {
     NSString *requested = [params[@"protocolVersion"] isKindOfClass:[NSString class]]
         ? params[@"protocolVersion"] : nil;
@@ -449,24 +470,7 @@ static BOOL MCPValidateSchemaValue(id value,
                                         @"Invalid cursor", nil));
             return;
         }
-        NSDictionary<NSString *, MCPTool *> *snapshot = [self toolSnapshot];
-        NSArray *names = [[snapshot allKeys] sortedArrayUsingSelector:@selector(compare:)];
-        NSMutableArray *tools = [NSMutableArray arrayWithCapacity:names.count];
-        for (NSString *name in names) {
-            MCPTool *tool = snapshot[name];
-            NSMutableDictionary *definition = [@{
-                @"name": tool.name,
-                @"description": tool.toolDescription,
-                @"inputSchema": tool.inputSchema,
-            } mutableCopy];
-            if (tool.title.length > 0) definition[@"title"] = tool.title;
-            if (tool.outputSchema != nil) definition[@"outputSchema"] = tool.outputSchema;
-            if (tool.annotations != nil) definition[@"annotations"] = tool.annotations;
-            if (tool.securitySchemes != nil) definition[@"securitySchemes"] = tool.securitySchemes;
-            if (tool.metadata != nil) definition[@"_meta"] = tool.metadata;
-            [tools addObject:definition];
-        }
-        completion(MCPResultResponse(requestID, @{ @"tools": tools }));
+        completion(MCPResultResponse(requestID, @{ @"tools": [self toolDefinitions] }));
         return;
     }
 

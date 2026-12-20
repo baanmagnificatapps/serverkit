@@ -1,23 +1,31 @@
 #import "SKRoute+Internal.h"
 
-static NSString *SKMiddlewareNames(NSArray *middleware) {
-    NSMutableArray *names = [NSMutableArray array];
-    for (id entry in middleware) [names addObject:NSStringFromClass([entry class])];
-    return names.count ? [names componentsJoinedByString:@" -> "] : @"-";
+NSArray<NSDictionary *> *SKDescribeRoutes(NSArray<SKRoute *> *http, NSArray<SKRoute *> *webSockets, NSArray *middleware) {
+    NSMutableArray *rows = [NSMutableArray array];
+    for (SKRoute *route in http) {
+        NSMutableArray *names = [NSMutableArray array];
+        for (id entry in [middleware arrayByAddingObjectsFromArray:route.middleware]) {
+            [names addObject:NSStringFromClass([entry class])];
+        }
+        NSString *mode = route.bodyMode == SKRouteBodyModeStreaming ? @"streaming" : @"buffered";
+        [rows addObject:@{@"method": route.method, @"path": route.pathPattern, @"handler": route.builderName ?: @"block",
+                          @"body": mode, @"middleware": names}];
+    }
+    // WebSocket upgrades have their own authorization outside HTTP middleware.
+    for (SKRoute *route in webSockets) {
+        [rows addObject:@{@"method": @"WS", @"path": route.pathPattern, @"handler": route.builderName ?: @"block",
+                          @"body": @"upgrade", @"middleware": @[]}];
+    }
+    return rows;
 }
 
 NSString *SKFormatRoutes(NSArray<SKRoute *> *http, NSArray<SKRoute *> *webSockets, NSArray *middleware) {
     NSMutableArray<NSArray<NSString *> *> *rows = [NSMutableArray arrayWithObject:
         @[@"METHOD", @"PATH", @"HANDLER", @"BODY", @"MIDDLEWARE"]];
-    for (SKRoute *route in http) {
-        NSString *mode = route.bodyMode == SKRouteBodyModeStreaming ? @"streaming" : @"buffered";
-        NSArray *chain = [middleware arrayByAddingObjectsFromArray:route.middleware];
-        [rows addObject:@[route.method, route.pathPattern, route.builderName ?: @"block",
-                          mode, SKMiddlewareNames(chain)]];
-    }
-    // Upgrades have their own authorization callback, outside HTTP middleware.
-    for (SKRoute *route in webSockets) {
-        [rows addObject:@[@"WS", route.pathPattern, route.builderName ?: @"block", @"upgrade", @"-"]];
+    for (NSDictionary *route in SKDescribeRoutes(http, webSockets, middleware)) {
+        NSArray *names = route[@"middleware"];
+        [rows addObject:@[route[@"method"], route[@"path"], route[@"handler"], route[@"body"],
+                          names.count ? [names componentsJoinedByString:@" -> "] : @"-"]];
     }
 
     NSUInteger widths[4] = {0};

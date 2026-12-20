@@ -16,6 +16,8 @@ foreach(module IN LISTS SERVERKIT_MODULES)
     message(FATAL_ERROR "Unknown ServerKit module: ${module}")
   endif()
 endforeach()
+# Report the actual configured module list, including CMake cache overrides.
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/serverkit-modules.txt" "${SERVERKIT_MODULES}")
 target_include_directories(app PRIVATE Sources)
 target_link_libraries(app PRIVATE ${modules} ServerKit::ServerKit ServerKit::DatabaseKit)
 include(CTest)

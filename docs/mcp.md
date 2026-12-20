@@ -9,7 +9,14 @@ Use `serverkit new Tools --modules mcp` to link both MCP libraries.
 This split keeps protocol and tool code reusable while leaving HTTP lifecycle,
 middleware, deadlines, and deployment with ServerKit.
 
-## Support matrix
+## Local tools for coding agents
+
+Run `serverkit mcp` from a generated project to serve SDK documentation and
+migration filenames over stdio. See [developer tools](../developer_documentation.md#developer-tools)
+for opt-in project, test and database access. This SDK process runs separately
+from the HTTP adapter and works with every module selection.
+
+## Application server support matrix
 
 This release intentionally implements a small, interoperable server surface:
 
@@ -20,7 +27,7 @@ This release intentionally implements a small, interoperable server surface:
 | Remote transport | Stateless Streamable HTTP at `/mcp` |
 | HTTP responses | JSON responses; notifications receive `202` |
 | Server-sent events | Not advertised; GET returns `405` |
-| Local stdio transport | Not included |
+| Local stdio transport | Available only for SDK development tools |
 | Resources | Static UTF-8 text resources; 5 MiB default limit |
 | ChatGPT Apps UI resources | Supported through MCP Apps metadata and `ui://` resources |
 | Resource templates, subscriptions, binary resources, prompts | Not included |

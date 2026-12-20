@@ -12,7 +12,11 @@ start="$PWD"
 mv "$work/serverkit" "$work/moved sdk"
 cli="$work/moved sdk/bin/serverkit"
 [[ $("$cli" --version) == "ServerKit $version" ]]
+if [[ "$(uname -s)" == Linux ]]; then
+    env -u LD_LIBRARY_PATH "$cli" docs sql --json >/dev/null
+fi
 cd "$work"
+python3 "$root/Tests/Portable/developer-tools.py" "$cli" "$version"
 "$cli" new AllModules --modules postgres,mcp,viewkit
 (cd AllModules && "$cli" build && "$cli" test)
 # Command dispatch must work without a database, an open listener or production configuration.
@@ -25,6 +29,7 @@ expect_usage env -u SERVERKIT_DATABASE_URL AllModules/build/app db:migrate
 "$cli" new Example
 if "$cli" new Example; then exit 1; fi
 cd Example
+grep -Fq 'initial optional module selection `none`' AGENTS.md
 grep -Fq "find_package(ServerKit $version EXACT " CMakeLists.txt
 sed "s/ServerKit $version EXACT/ServerKit 999.999.999 EXACT/" CMakeLists.txt > mismatch
 mv CMakeLists.txt original

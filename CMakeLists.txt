@@ -179,9 +179,21 @@ if(BUILD_TESTING)
     transport-smoke websocket-conformance PROPERTIES FIXTURES_REQUIRED sockets LABELS network TIMEOUT 180)
 endif()
 
+# The local developer tools ship with the SDK, independently of the application's modules.
+add_executable(serverkit-dev Deployment/Developer/main.m Deployment/Developer/Project.m
+  Deployment/Developer/DevelopmentMCP.m)
+target_link_libraries(serverkit-dev PRIVATE MCPKit PostgresKit)
+target_compile_definitions(serverkit-dev PRIVATE SK_SDK_VERSION="${PROJECT_VERSION}")
+if(NOT APPLE)
+  # CMake's Objective-C linker can omit INSTALL_RPATH. The APT runtime lives
+  # outside the system library directories, even for offline docs.
+  target_link_options(serverkit-dev PRIVATE "LINKER:-rpath,${gnustep_libdir}")
+endif()
+install(TARGETS serverkit-dev RUNTIME DESTINATION libexec)
+configure_file(Deployment/Linux/Template/AGENTS.md "${CMAKE_CURRENT_BINARY_DIR}/Template/AGENTS.md" @ONLY)
 configure_file(Deployment/Linux/Template/CMakeLists.txt "${CMAKE_CURRENT_BINARY_DIR}/Template/CMakeLists.txt" @ONLY)
-install(DIRECTORY Deployment/Linux/Template DESTINATION share/serverkit PATTERN "CMakeLists.txt" EXCLUDE)
-install(FILES "${CMAKE_CURRENT_BINARY_DIR}/Template/CMakeLists.txt" DESTINATION share/serverkit/Template)
+install(DIRECTORY Deployment/Linux/Template DESTINATION share/serverkit PATTERN "CMakeLists.txt" EXCLUDE PATTERN "AGENTS.md" EXCLUDE)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/Template/CMakeLists.txt" "${CMAKE_CURRENT_BINARY_DIR}/Template/AGENTS.md" DESTINATION share/serverkit/Template)
 install(DIRECTORY Tests/Portable/XCTest DESTINATION share/serverkit/testing)
 install(FILES Tests/Portable/Runner.m DESTINATION share/serverkit/testing)
 configure_file(Deployment/Linux/serverkit "${CMAKE_CURRENT_BINARY_DIR}/serverkit" @ONLY)

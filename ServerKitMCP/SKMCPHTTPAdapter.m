@@ -1,4 +1,6 @@
 #import "SKMCPHTTPAdapter.h"
+#import "../ServerKit/SKApplication+InspectionInternal.h"
+#import "../MCPKit/MCPServer+InspectionInternal.h"
 
 #import <MCPKit/MCPKit.h>
 #import <ServerKit/ServerKit.h>
@@ -142,6 +144,18 @@ static BOOL SKMCPAccepts(NSString *header, NSString *mediaType) {
     }
 
     SKMCPHTTPAdapter *adapter = self;
+    [application sk_registerToolInspector:^NSArray *{
+        NSMutableArray *tools = [NSMutableArray array];
+        for (NSDictionary *tool in adapter.server.toolDefinitions) {
+            // Only publish the contract. Exclude application metadata and security configuration.
+            NSMutableDictionary *item = [@{@"endpoint": adapter.endpointPath} mutableCopy];
+            for (NSString *key in @[@"name", @"description", @"inputSchema", @"outputSchema"]) {
+                if (tool[key]) item[key] = tool[key];
+            }
+            [tools addObject:item];
+        }
+        return tools;
+    }];
     [application post:self.endpointPath asyncHandler:^(SKRequest *request,
                                                         SKRouteCompletion completion) {
         if (![adapter requestHasAllowedOrigin:request]) {

@@ -97,6 +97,17 @@ serverkit routes
 serverkit test
 ```
 
+## Developer tools (unreleased)
+
+New projects include an `AGENTS.md` guide for coding assistants. Use
+`serverkit docs routing` for offline examples and `serverkit context --json`
+to inspect a trusted app’s routes, middleware, modules, migrations and MCP
+tools. Use `serverkit db:schema --json` for PostgreSQL column metadata.
+
+Run `serverkit mcp` to connect an editor over stdio. Its default tools read
+SDK docs and list migration filenames. See [developer tools](developer_documentation.md#developer-tools)
+for the optional permissions and CLI examples.
+
 ## Basic routing setup
 
 Open `main.m` and find the greeting shown above. The starter also includes `GET /` and `POST /echo`. Change the JSON key from `@"hello"` to `@"welcome"` and restart with `serverkit run`. Restore the original key before running the generated tests.

@@ -16,4 +16,5 @@ typedef NSDictionary *(^SKRequestPathCapture)(NSString *path);
          parameters:(NSMutableDictionary<NSString *, NSString *> *)parameters;
 @end
 
+NSArray<NSDictionary *> *SKDescribeRoutes(NSArray<SKRoute *> *http, NSArray<SKRoute *> *webSockets, NSArray *middleware);
 NSString *SKFormatRoutes(NSArray<SKRoute *> *http, NSArray<SKRoute *> *webSockets, NSArray *middleware);

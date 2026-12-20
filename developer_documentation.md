@@ -48,6 +48,91 @@ The template places the entry point and routes in `main.m`
 and tests under `Tests/`. Put additional implementation files in `Sources/`.
 Use `serverkit db:migrate` with the postgres module for SQL migrations.
 
+## Developer tools
+
+Every new project includes an editable `AGENTS.md` with the SDK version,
+initial module selection, file layout, commands, route and test examples,
+SQL conventions and MCP permissions. Existing apps keep their own instructions.
+To adopt the guide, create a temporary project with the same modules and merge
+the relevant sections into your project.
+
+### Inspect the installed SDK and project
+
+```sh
+serverkit docs
+serverkit docs routing
+serverkit docs sql --json
+serverkit routes --json
+serverkit context --json
+serverkit db:schema --json
+serverkit context --with-db --json
+```
+
+`docs` reads the developer guide bundled with this CLI. It works offline outside
+a project. Omit the topic to list available names. JSON results include the SDK
+version and either `topics` or the selected `topic` and its `markdown`.
+
+Run `routes` and `context` in a trusted application root. Both build locally
+and execute registration code in `main.m`. Neither starts an HTTP listener.
+Move network setup into worker hooks and write startup logs to stderr.
+`routes` keeps its human-readable table by default. Its JSON object contains
+`routes` in matching order with method, path, handler, body mode and middleware,
+plus `tools` registered through MCP HTTP adapters at inspection time.
+Tool contracts include endpoint, name, description and input/output schemas.
+Keep secrets out of these definitions.
+
+`context` adds the SDK version, configured modules, common commands and local
+migration filenames. Use `--with-db` to explicitly include the schema.
+`context` and `db:schema` print formatted JSON by default and compact JSON
+with `--json`. They and the development MCP server require a development or
+test environment. An unset `SERVERKIT_ENV` defaults to development.
+
+`db:schema` uses the SDK's PostgresKit and a fixed metadata query. It requires
+libpq and `SERVERKIT_DATABASE_URL` for a development or test database. Use
+a least-privileged role. The default schema is `public`. Set
+`SERVERKIT_DATABASE_SCHEMA` to inspect a different schema. This inspection
+setting does not change the app or migration connection. Results include
+selectable columns of tables and views with name, PostgreSQL type, nullability
+and primary key membership. No records, default expressions or credentials
+are returned. Review schema and object names before sharing them.
+
+### Local development MCP server
+
+Configure a stdio MCP client to launch `serverkit` in the project root with
+`mcp` as the first argument. For example, in clients that use an `mcpServers`
+configuration and inherit the project working directory, use this entry.
+
+```json
+{
+  "mcpServers": {
+    "serverkit": {
+      "command": "serverkit",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+The SDK includes this executable even for apps created without the `mcp` module.
+It reads newline-delimited JSON-RPC over stdin and writes replies to stdout.
+The client can discover only the tools enabled at launch.
+
+| Launch option | Tools | Access |
+| --- | --- | --- |
+| Default | `lookup_documentation`, `list_migrations` | Read installed docs by optional `topic` and list SQL filenames in the configured migrations directory |
+| `--allow-project` | `project_context`, `list_routes`, `describe_tool` | Build and execute registration code. Inspect application tools by `name` without invoking them |
+| `--allow-tests` | `run_tests` | Build and run `serverkit test` and return pass/fail. Run the command directly for detailed logs |
+| `--allow-db` | `describe_schema` | Run the same metadata query as `db:schema` |
+
+Combine flags as needed, for example `serverkit mcp --allow-project --allow-tests`.
+Project context never includes database metadata over MCP. Call
+`describe_schema` separately. No tool accepts arbitrary commands or SQL.
+Project inspection and tests can execute arbitrary code in a trusted workspace
+and inherit its environment, including any database credentials. These flags
+control tool availability and do not sandbox project code. Use isolated test
+dependencies. Each build or test command has a two-minute limit. The MCP
+server processes one request at a time and accepts messages up to 1 MiB.
+
 ## Very Important Production Security Requirements
 
 Do not deploy ServerKit directly to the public internet. For production, run it

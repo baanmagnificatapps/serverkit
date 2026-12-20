@@ -16,13 +16,19 @@ case "$command" in
     mkdir "$1"
     cp -R "$prefix/share/serverkit/Template/." "$1/"
     printf 'set(SERVERKIT_MODULES "%s" CACHE STRING "ServerKit modules")\n' "${modules//,/;}" > "$1/modules.cmake"
+    sed -e "s/__APP_NAME__/$1/g" -e "s/__MODULES__/${modules:-none}/g" \
+      "$prefix/share/serverkit/Template/AGENTS.md" > "$1/AGENTS.md"
     mkdir -p "$1/Sources" "$1/Database/Migrations"
     printf 'build/\n.env\n' > "$1/.gitignore"
     exit 0 ;;
-  test|build|run|routes|db:migrate) ;;
-  *) echo 'serverkit --version | new NAME [--modules postgres,mcp,viewkit] | build | test | run | routes | db:migrate'; exit 64 ;;
+  docs|db:schema) exec "$prefix/libexec/serverkit-dev" "$prefix" "$command" "$@" ;;
+  test|build|run|routes|context|mcp|db:migrate) ;;
+  *) echo 'serverkit --version | new NAME [--modules postgres,mcp,viewkit] | build | test | run | routes [--json] | docs [TOPIC] [--json] | context [--json] [--with-db] | db:schema [--json] | mcp [--allow-project] [--allow-tests] [--allow-db] | db:migrate'; exit 64 ;;
 esac
 [[ -f CMakeLists.txt && -f main.m ]] || { echo 'Run inside a CMake ServerKit application' >&2; exit 64; }
+if [[ $command == context || $command == mcp ]]; then
+  exec "$prefix/libexec/serverkit-dev" "$prefix" "$command" "$@"
+fi
 if [[ $command == test ]]; then
   [[ "${SERVERKIT_ENV:-}" != production ]] || { echo 'Refusing production tests' >&2; exit 64; }
   export SERVERKIT_ENV=test
@@ -37,6 +43,10 @@ case "$command" in
     build_target app-tests
     exec ctest --test-dir build --output-on-failure --no-tests=error ;;
   routes)
+    if (( $# > 1 )) || [[ $# == 1 && $1 != --json ]]; then
+      echo 'Usage: serverkit routes [--json]' >&2
+      exit 64
+    fi
     # Keep normal build progress out of the table. Preserve compiler errors.
     if ! output=$(build_target app); then
       printf '%s\n' "$output" >&2
@@ -44,7 +54,7 @@ case "$command" in
     fi
     # Older generated entry points ignore unknown commands. Port zero makes
     # those templates fail validation instead of starting a server.
-    SERVERKIT_PORT=0 ./build/app routes || {
+    SERVERKIT_PORT=0 ./build/app routes "$@" || {
       status=$?
       if [[ $status == 64 ]]; then
         echo 'Update main.m to handle routes before port validation (see the developer guide).' >&2
