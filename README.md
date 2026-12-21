@@ -209,34 +209,25 @@ The result is `Sam`. When you [query a database](developer_documentation.md#runn
 
 ## Benchmarks
 
-### Framework comparison at 200 connections
+### Linux ARM64 at 200 connections
 
-In our original Hetzner tests, ServerKit handled **14% more plaintext requests and 16% more JSON requests per second than Swift Vapor**. Vapor led by 8% on the route with a path parameter. ServerKit handled 2.0–2.5 times as many requests per second as FastAPI and 7–8 times as many as Rails across the three routes. Go handled 3.5–4.7 times as many requests per second as ServerKit, and Rust Axum led on all three routes.
+ServerKit’s native Linux `epoll` loop handled **12.7–13.3% more requests per second** than its default libdispatch transport across these four routes. Its p99 latency was **52.2–59.5% lower**. With epoll, ServerKit handled 41.6–70.8% more requests per second than Vapor and reached 31.9–40.9% of Go’s throughput.
 
-Each cell shows **requests per second** averaged over two 10-second runs. This comparison used an earlier ServerKit build with one worker and keep-alive enabled. Only ServerKit was rerun for 0.5.0.
+| Framework | Plaintext `GET /` | `GET /json` | `GET /hello/bench` | `POST /echo` |
+|---|---:|---:|---:|---:|
+| Rust Axum | 253,172 | 223,173 | 214,851 | 152,679 |
+| Go net/http | 115,329 | 97,062 | 113,516 | 83,681 |
+| **ServerKit (epoll)** | 41,851 | 39,666 | 36,202 | 30,318 |
+| **ServerKit (libdispatch)** | 37,046 | 35,025 | 32,128 | 26,881 |
+| Swift Vapor | 27,984 | 23,224 | 25,561 | 19,362 |
+| FastAPI / Uvicorn | 11,714 | 10,987 | 10,427 | 8,971 |
+| Rails / Puma | 7,121 | 6,667 | 6,724 | 7,260 |
 
-| Server | Plaintext `/` | JSON `/json` | Path parameter `/hello/bench` |
-|---|---:|---:|---:|
-| Rust Axum | 52,867 | 49,143 | 47,034 |
-| Go net/http | 29,189 | 27,818 | 29,661 |
-| **ServerKit (Objective-C)** | **8,370** | **7,074** | **6,252** |
-| Swift Vapor | 7,365 | 6,122 | 6,782 |
-| FastAPI / Uvicorn | 3,407 | 3,206 | 3,118 |
-| Rails / Puma | 1,051 | 960 | 881 |
+Figures are **requests per second**, averaged over two five-second runs on an Ubuntu ARM64 VM on a Mac mini. The server and load generator each used one vCPU. Tests used HTTP keep-alive over loopback without TLS or a database. All 34,389,363 measured requests completed without reported HTTP or socket errors.
 
-The server and `wrk` shared one logical CPU on a shared VM over loopback, without TLS or a database. Rails and Vapor logged requests while ServerKit and Uvicorn had request logging disabled. See the [full comparison](docs/benchmarks-2026-12-19.md) for 50-connection results, p99 latency, versions and settings.
+See the [full comparison](docs/benchmarks-2026-12-21/README.md) for route definitions, results at 50 connections, latency, CPU time, memory and [individual runs](docs/benchmarks-2026-12-21/runs.csv). The [tested source build](https://github.com/baanmagnificatapps/serverkit/commit/985b4940cd715b0d602fadfb40d0c4126e70dad1) offers [epoll as an opt-in setting](#linux-event-loop).
 
-### ServerKit 0.5.0 rerun
-
-ServerKit 0.5.0 handled **7,489 plaintext requests per second** at 200 connections on a shared Hetzner VM. The latest request processing changes improved throughput by 9.8–10.7% at that concurrency compared with the immediately preceding build. Both builds used one worker and HTTP keep-alive.
-
-| GET route | Req/s at 50 connections | p99 at 50 | Req/s at 200 connections | p99 at 200 | Throughput change at 200 |
-|---|---:|---:|---:|---:|---:|
-| `/` (plaintext) | 8,536 | 11.53 ms | 7,489 | 41.58 ms | +10.7% |
-| `/json` | 7,507 | 14.18 ms | 6,567 | 44.07 ms | +9.9% |
-| `/hello/bench` (route parameter) | 6,580 | 15.66 ms | 5,878 | 49.41 ms | +9.8% |
-
-Host conditions varied between sessions. The same baseline build handled 6,991 plaintext requests per second in the framework comparison and 5,783 in the rerun at 200 connections. The percentage changes above compare builds within the rerun. The table averages two 10-second runs per setting, including the per-run p99 latencies. All 60 measurements across five ServerKit configurations completed without reported HTTP or socket errors. See the [full results and methodology](docs/serverkit-rerun-2026-12-19.md) for individual rounds and comparisons with four workers and keep-alive disabled.
+Earlier results include the [Hetzner framework comparison](docs/benchmarks-2026-12-19.md) and [ServerKit 0.5.0 rerun](docs/serverkit-rerun-2026-12-19.md). The machines and CPU assignments differed between tests.
 
 ## deployment and build
 
