@@ -100,10 +100,14 @@ def interrupted(port, events):
         with contextlib.closing(connection(port)) as client:
             client.request("GET", f"/wait/discard-{i}")
             until(lambda: events().count("admitted\n") > admitted, "Handler never started")
-        time.sleep(.02)
         with contextlib.closing(connection(port)) as client:
             snapshot(client, f"after-{i}", False)
+    # Verify recovery after the delayed handlers have had time to complete.
     time.sleep(.3)
+    healthy(port)
+
+
+def slow_reader(port):
     # Stop reading after the header. A slow reader must not block unrelated requests.
     with socket.socket() as slow:
         slow.settimeout(6)
@@ -133,9 +137,13 @@ def drain(port, process, events, count):
 
 
 def main(binary, transport, clients=16):
-    with server(binary, transport, limits=True) as (port, _, events):
+    with server(binary, transport, limits=True) as (port, _, _):
         overload(port)
         deadlines(port)
+        slow_reader(port)
+    # A TCP half-close can leave all eight handlers pending for 250 ms.
+    # Leave room for the follow-up requests even on a fast loopback link.
+    with server(binary, transport) as (port, _, events):
         interrupted(port, events)
     print("PASS connection cap, partial requests, body limit, late completion, disconnects, slow reader and recovery")
     with server(binary, transport) as (port, process, events):
