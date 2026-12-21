@@ -10,13 +10,47 @@ ServerKitHTTP implements HTTP/1.1 and RFC 6455 WebSockets for
 | Strict line endings | llhttp's default (non-lenient) mode rejects bare LF, CR without LF, and obsolete folding. |
 | Inherited Unix listener | The transport accepts connections itself and checks the kernel peer UID before reading a byte. |
 
+## Selecting the connection event loop
+
+ServerKit uses libdispatch by default. On Linux, opt in to the C event loop
+for accepted sockets with an environment variable before starting the app.
+
+```sh
+SERVERKIT_HTTP_TRANSPORT=epoll serverkit run
+```
+
+For a compiled app, use the same variable with `./build/app`. To select it in
+code, set the option before calling `run` or `listenOnPort:`.
+
+```objc
+#ifdef __linux__
+    app.configuration.useEpoll = YES;
+#endif
+```
+
+The same property is available on `SKHTTPServerConfiguration` for callers of
+`SKDefaultHTTPServerFactory`. Both configuration classes read the environment
+when created. Only the exact value `epoll` enables it on Linux. An explicit
+assignment overrides the environment. To switch back, set `useEpoll = NO`
+or remove the environment setting and restart. macOS ignores the environment
+setting and rejects an explicit `YES` at startup. An epoll initialization
+failure also fails startup. Check the `transport` field of `http_started` or
+the `epoll` boolean in server statistics.
+
+Both engines use the same parser, admission rules, handler executor, response
+serializer, upload acknowledgements, WebSocket codec, timeouts, resource
+limits, and shutdown policy. The control queue still handles TCP and Unix
+listeners, worker handoff and peer checks. Applications still link libdispatch.
+A custom server factory controls its own transport.
+
 ## Layout
 
 ServerKitCore provides the C implementation. The files in ServerKitHTTP
-adapt its events and buffers to Objective-C objects and libdispatch.
+adapt its events and buffers to Objective-C objects and the selected event loop.
 
 | Responsibility | Implementation |
 | --- | --- |
+| Linux readiness, callback queue and deadline scheduling | `ServerKitHTTP/Linux/SKEpoll.c` |
 | Listeners, peer credentials, bounded reads and resource accounting | `transport.c` |
 | HTTP/1 parsing, request limits, target validation and upgrade checks | `http.c` with llhttp |
 | Response framing, partial writes, gather writes and queue ownership | `response.c` and `output.c` |
@@ -26,7 +60,7 @@ adapt its events and buffers to Objective-C objects and libdispatch.
 | Static file resolution, content type and bounded file reads | `static.c` and `transport.c` |
 
 `SKHTTPTransportServer` owns the dispatch queues and live connection registry.
-`SKHTTPTransportConnection` maps dispatch events and delegate decisions into
+`SKHTTPTransportConnection` maps readiness events and delegate decisions into
 the C state for each connection. A phase change clears outstanding callback
 tokens. The output queue retains each buffer owner until the last byte is
 written or the segment is discarded. A partial write keeps its position in
@@ -38,10 +72,14 @@ the first segment. Pending control frames cannot split a data frame.
   shutdown, and several serial connection queues (one per core, at most 16,
   or `connectionQueueCount`; `SKApplication` divides the cores between its
   worker processes).
-  Accepted connections are assigned to connection queues round-robin; a
-  connection's read, write, and timer dispatch sources all target its queue,
-  and its state is touched only there, so each connection still runs strictly
-  serially while different connections run in parallel.
+  Each accepted connection stays on one serial owner, assigned round-robin.
+  With libdispatch the owner is a queue with read, write and timer sources.
+  With epoll each owner is a dedicated thread. The loop uses level-triggered
+  reads, enables write notifications only after a blocked write, and computes
+  the wait from monotonic deadlines even while reads are paused. An eventfd
+  wakes the thread for bounded batches of queued completions. Shutdown drains
+  accepted work before freeing the poller. Later completions run on a fallback
+  queue after the loop has stopped, so a late upload receiver can be cancelled.
 - The connection table, connection counts, and aggregate budgets are shared
   across connection queues and guarded by a lock in the server.
 - Transport and handler queues drain their autorelease pools after every block.
@@ -68,8 +106,10 @@ the first segment. Pending control frames cannot split a data frame.
 - Each connection arms one timer to the earliest of its active deadlines
   (connection, read, header, body, admission, handler, upload idle and total,
   finalization, write, upgrade, message, close handshake, linger).
-- A descriptor is closed only after both of its dispatch sources are
-  cancelled, so GCD never watches a reused descriptor number.
+- Libdispatch closes a descriptor after both sources are cancelled. The
+  epoll loop unregisters it before close. Each registration has a generation
+  number so an old event cannot reach a new connection using the same slot
+  or descriptor.
 
 ## Listeners
 
@@ -140,5 +180,9 @@ the server's code when only the server did, and 1006 otherwise.
 CMake builds the transport fixtures. Run `ctest --test-dir build -L network
 --output-on-failure` to exercise them on loopback. The transport core checks
 in `scripts/test-transport-cores.sh` run with AddressSanitizer and UBSan.
+On Linux, `ctest --test-dir build -L epoll --output-on-failure` runs the C
+loop tests, application and HTTP suites, and WebSocket transport and wire
+tests with epoll selected. The SDK test exercises rolling worker replacement
+with both transports.
 The optional `scripts/test-websocket-autobahn.sh` uses Docker and writes
 its report to `build/autobahn/`.

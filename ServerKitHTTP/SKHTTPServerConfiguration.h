@@ -5,6 +5,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// Resource and exposure limits enforced before a request reaches application code.
 @interface SKHTTPServerConfiguration : NSObject <NSCopying>
 
+/// Default transport selection for new configurations in this process.
+@property (class, nonatomic, readonly) BOOL defaultUseEpoll;
+
 /// Numeric IPv4 or IPv6 address to bind. Defaults to loopback (`127.0.0.1`).
 @property (nonatomic, copy) NSString *bindAddress;
 
@@ -12,6 +15,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// Connections in lingering close (response sent, waiting for the peer to
 /// close) do not count; they are capped separately at the same number.
 @property (nonatomic, assign) NSUInteger maxConcurrentConnections;
+
+/// Use native Linux epoll for accepted sockets. Defaults to NO unless
+/// SERVERKIT_HTTP_TRANSPORT=epoll on Linux. Unsupported on macOS.
+@property (nonatomic, assign) BOOL useEpoll;
 
 /// Whether HTTP/1.1 keep-alive is allowed. Defaults to YES.
 @property (nonatomic, assign) BOOL enableKeepAlive;

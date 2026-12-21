@@ -26,24 +26,35 @@
 typedef dispatch_queue_t SKQueueCapture;
 #define SKCaptureQueue(q) (q)
 #define SKCapturedQueue(q) (q)
+#define SKCaptureConnection(c) ((c).queue)
+#define SKSubmit(q, ...) dispatch_async(q, __VA_ARGS__)
 #else
 @interface SKHTTPQueueOwner : NSObject
 @property (nonatomic, assign, readonly) dispatch_queue_t queue;
-- (instancetype)initWithQueue:(dispatch_queue_t)queue;
+@property (nonatomic, strong, readonly) SKHTTPEventLoop *loop;
+- (instancetype)initWithQueue:(dispatch_queue_t)queue loop:(SKHTTPEventLoop *)loop;
+- (void)enqueue:(dispatch_block_t)work;
 @end
 @implementation SKHTTPQueueOwner
-- (instancetype)initWithQueue:(dispatch_queue_t)queue {
+- (instancetype)initWithQueue:(dispatch_queue_t)queue loop:(SKHTTPEventLoop *)loop {
     self = [super init];
     if (self) {
         _queue = queue;
+        _loop = loop;
         SKDispatchRetain(queue);
     }
     return self;
 }
+- (void)enqueue:(dispatch_block_t)work {
+    if (_loop) [_loop enqueue:work fallback:_queue];
+    else dispatch_async(_queue, work);
+}
 - (void)dealloc { SKDispatchRelease(_queue); }
 @end
 typedef SKHTTPQueueOwner *SKQueueCapture;
-#define SKCaptureQueue(q) [[SKHTTPQueueOwner alloc] initWithQueue:(q)]
+#define SKCaptureQueue(q) [[SKHTTPQueueOwner alloc] initWithQueue:(q) loop:nil]
+#define SKCaptureConnection(c) ((c)->_owner)
+#define SKSubmit(q, ...) do { dispatch_block_t job = __VA_ARGS__; [(q) enqueue:job]; } while (0)
 #define SKCapturedQueue(q) ((q).queue)
 #endif
 
@@ -113,6 +124,10 @@ static const NSTimeInterval SKHTTPShutdownLingerTimeout = 0.2;
     sk_connection _flow;
     sk_output _output;
     sk_upload _upload;
+#ifdef __linux__
+    SKHTTPQueueOwner *_owner;
+    sk_watch *_watch;
+#endif
 }
 
 - (void)dealloc {
@@ -155,6 +170,11 @@ static const NSTimeInterval SKHTTPShutdownLingerTimeout = 0.2;
             .max_upload_buffer = _configuration.maxUploadBufferedBytesPerRequest
         };
 
+        _readSuspended = YES;
+#ifdef __linux__
+        _owner = [[SKHTTPQueueOwner alloc] initWithQueue:queue loop:[server loopForQueue:queue]];
+        if (_owner.loop) return self;
+#endif
         __weak typeof(self) weakSelf = self;
         _readSource = dispatch_source_create(DISPATCH_SOURCE_TYPE_READ, (uintptr_t)descriptor, 0, queue);
         _writeSource = dispatch_source_create(DISPATCH_SOURCE_TYPE_WRITE, (uintptr_t)descriptor, 0, queue);
@@ -173,14 +193,48 @@ static const NSTimeInterval SKHTTPShutdownLingerTimeout = 0.2;
         dispatch_source_set_cancel_handler(_writeSource, descriptorSourceCancelled);
         dispatch_source_set_timer(_timerSource, DISPATCH_TIME_FOREVER, DISPATCH_TIME_FOREVER, 0);
         dispatch_resume(_timerSource);
-        _readSuspended = YES;
     }
     return self;
 }
 
 #pragma mark - Lifecycle
 
+- (void)enqueue:(dispatch_block_t)work {
+    SKSubmit(SKCaptureConnection(self), work);
+}
+
+#ifdef __linux__
+// The server table (or a queued force-close block during shutdown) owns
+// each registered connection. Pin it through callbacks that remove it.
+void SKHTTPConnectionReady(void *context, unsigned ready) {
+    @autoreleasepool {
+        __attribute__((objc_precise_lifetime)) SKHTTPTransportConnection *connection =
+            (__bridge SKHTTPTransportConnection *)context;
+        if (ready & SK_READY_TIMEOUT) [connection timerFired];
+        if (ready & SK_READY_READ) [connection readEvent];
+        if ((ready & SK_READY_WRITE) && connection.writeActive) [connection flushOutput];
+    }
+}
+
+- (BOOL)updateInterest {
+    unsigned interest = (_readSuspended ? 0 : SK_READY_READ) | (_writeActive ? SK_READY_WRITE : 0);
+    if (sk_epoll_interest(_watch, interest)) return YES;
+    [self closeNow];
+    return NO;
+}
+#endif
+
 - (void)start {
+    if (_flow.phase == SKHTTPConnectionPhaseClosed) return;
+#ifdef __linux__
+    if (_owner.loop) {
+        _watch = sk_epoll_add(_owner.loop.handle, _descriptor, (__bridge void *)self);
+        if (!_watch) {
+            [self closeNow];
+            return;
+        }
+    }
+#endif
     [self beginRequest];
 }
 
@@ -300,6 +354,14 @@ static const NSTimeInterval SKHTTPShutdownLingerTimeout = 0.2;
     self.parser = nil;
     _input.length = 0;
 
+#ifdef __linux__
+    if (_owner.loop) {
+        sk_epoll_remove(_watch);
+        _watch = NULL;
+        close(_descriptor);
+        _descriptor = -1;
+    }
+#endif
     if (self.readSource) {
         dispatch_source_cancel(self.readSource);
         if (self.readSuspended) dispatch_resume(self.readSource);
@@ -331,6 +393,13 @@ static const NSTimeInterval SKHTTPShutdownLingerTimeout = 0.2;
 #pragma mark - Reading
 
 - (void)resumeReading {
+#ifdef __linux__
+    if (_watch && _readSuspended) {
+        _readSuspended = NO;
+        [self updateInterest];
+        return;
+    }
+#endif
     if (self.readSource && self.readSuspended) {
         self.readSuspended = NO;
         dispatch_resume(self.readSource);
@@ -338,6 +407,13 @@ static const NSTimeInterval SKHTTPShutdownLingerTimeout = 0.2;
 }
 
 - (void)suspendReading {
+#ifdef __linux__
+    if (_watch && !_readSuspended) {
+        _readSuspended = YES;
+        [self updateInterest];
+        return;
+    }
+#endif
     if (self.readSource && !self.readSuspended) {
         self.readSuspended = YES;
         dispatch_suspend(self.readSource);
@@ -563,13 +639,13 @@ static const NSTimeInterval SKHTTPShutdownLingerTimeout = 0.2;
     _flow.pending = token;
     [self rearmTimer];
     __weak typeof(self) weakSelf = self;
-    SKQueueCapture queue = SKCaptureQueue(self.queue);
+    SKQueueCapture queue = SKCaptureConnection(self);
     __weak SKHTTPTransportServer *weakServer = server;
     SKHTTPRequestBodyAdmissionCompletion completion = ^(SKHTTPRequestBodyAdmissionDisposition disposition,
                                                         id<SKHTTPRequestBodyReceiver> receiver,
                                                         unsigned long long maximumBodyBytes,
                                                         SKHTTPResponse *rejection) {
-        dispatch_async(SKCapturedQueue(queue), ^{
+        SKSubmit(queue, ^{
             SKHTTPTransportConnection *connection = weakSelf;
             if (connection == nil || !sk_complete_callback(&connection->_flow, SKHTTPConnectionPhaseAdmission, token)) {
                 if (disposition == SKHTTPRequestBodyAdmissionStream && receiver != nil)
@@ -593,7 +669,7 @@ static const NSTimeInterval SKHTTPShutdownLingerTimeout = 0.2;
             }
         }
     };
-    // Completions always re-enter through dispatch_async, so an inline
+    // Completions always re-enter asynchronously, so an inline
     // delegate that completes synchronously cannot re-enter this method.
     if (server.inlineRequestCallbacks) invoke();
     else dispatch_async(server.handlerQueue, invoke);
@@ -696,9 +772,9 @@ static const NSTimeInterval SKHTTPShutdownLingerTimeout = 0.2;
     uint64_t token = [server nextToken];
     _flow.pending = token;
     __weak typeof(self) weakSelf = self;
-    SKQueueCapture queue = SKCaptureQueue(self.queue);
+    SKQueueCapture queue = SKCaptureConnection(self);
     SKHTTPResponseCompletion completion = ^(SKHTTPResponse *response) {
-        dispatch_async(SKCapturedQueue(queue), ^{
+        SKSubmit(queue, ^{
             SKHTTPTransportConnection *connection = weakSelf;
             if (connection == nil || !sk_complete_callback(&connection->_flow, SKHTTPConnectionPhaseHandler, token)) return;
             [connection sendResponse:response];
@@ -863,12 +939,25 @@ static void SKReleaseOutput(void *ctx, void *owner, sk_output_kind kind, size_t 
     }
     if (result == SK_BLOCKED) {
         if (_flow.phase == SKHTTPConnectionPhaseWebSocket) [self rearmTimer];
+#ifdef __linux__
+        if (_watch && !_writeActive) {
+            _writeActive = YES;
+            [self updateInterest];
+            return;
+        }
+#endif
         if (!self.writeActive && self.writeSource) {
             self.writeActive = YES;
             dispatch_resume(self.writeSource);
         }
         return;
     }
+#ifdef __linux__
+    if (_watch && _writeActive) {
+        _writeActive = NO;
+        if (![self updateInterest]) return;
+    }
+#endif
     if (self.writeActive && self.writeSource) {
         self.writeActive = NO;
         dispatch_suspend(self.writeSource);
@@ -928,9 +1017,9 @@ static void SKReleaseOutput(void *ctx, void *owner, sk_output_kind kind, size_t 
     NSData *chunk = SKTakeBuffer(&buffer);
     id<SKHTTPRequestBodyReceiver> receiver = self.receiver;
     __weak typeof(self) weakSelf = self;
-    SKQueueCapture queue = SKCaptureQueue(self.queue);
+    SKQueueCapture queue = SKCaptureConnection(self);
     SKHTTPRequestBodyChunkCompletion completion = ^(NSError *error) {
-        dispatch_async(SKCapturedQueue(queue), ^{
+        SKSubmit(queue, ^{
             [weakSelf acknowledgeChunkWithToken:token error:error failed:NO];
         });
     };
@@ -939,7 +1028,7 @@ static void SKReleaseOutput(void *ctx, void *owner, sk_output_kind kind, size_t 
             @try {
                 [receiver receiveData:chunk completion:completion];
             } @catch (__unused NSException *exception) {
-                dispatch_async(SKCapturedQueue(queue), ^{
+                SKSubmit(queue, ^{
                     [weakSelf acknowledgeChunkWithToken:token error:nil failed:YES];
                 });
             }
@@ -974,9 +1063,9 @@ static void SKReleaseOutput(void *ctx, void *owner, sk_output_kind kind, size_t 
     _flow.pending = token;
     id<SKHTTPRequestBodyReceiver> receiver = self.receiver;
     __weak typeof(self) weakSelf = self;
-    SKQueueCapture queue = SKCaptureQueue(self.queue);
+    SKQueueCapture queue = SKCaptureConnection(self);
     SKHTTPRequestBodyFinishCompletion completion = ^(SKHTTPResponse *response) {
-        dispatch_async(SKCapturedQueue(queue), ^{
+        SKSubmit(queue, ^{
             SKHTTPTransportConnection *connection = weakSelf;
             if (connection == nil || !sk_complete_callback(&connection->_flow, SKHTTPConnectionPhaseFinalizing, token)) return;
             [connection sendResponse:response];
@@ -988,7 +1077,7 @@ static void SKReleaseOutput(void *ctx, void *owner, sk_output_kind kind, size_t 
             @try {
                 [receiver finishWithCompletion:completion];
             } @catch (__unused NSException *exception) {
-                dispatch_async(SKCapturedQueue(queue), ^{
+                SKSubmit(queue, ^{
                     SKHTTPTransportConnection *connection = weakSelf;
                     if (connection == nil || !sk_complete_callback(&connection->_flow, SKHTTPConnectionPhaseFinalizing, token)) return;
                     [connection failUploadWithStatus:500 reason:@"Upload receiver failed"];
@@ -1071,10 +1160,10 @@ static void SKReleaseOutput(void *ctx, void *owner, sk_output_kind kind, size_t 
 
     __weak typeof(self) weakSelf = self;
     __weak SKHTTPTransportServer *weakServer = server;
-    SKQueueCapture queue = SKCaptureQueue(self.queue);
+    SKQueueCapture queue = SKCaptureConnection(self);
     SKHTTPRequest *request = self.upgradeRequest;
     SKWebSocketUpgradeCompletion completion = ^(BOOL accepted, NSString *subprotocol, SKHTTPResponse *rejection) {
-        dispatch_async(SKCapturedQueue(queue), ^{
+        SKSubmit(queue, ^{
             SKHTTPTransportConnection *connection = weakSelf;
             BOOL current = connection != nil && sk_complete_callback(&connection->_flow, SKHTTPConnectionPhaseUpgradeDecision, token);
             BOOL validSubprotocol = subprotocol.length == 0 || [offered containsObject:subprotocol];
@@ -1129,12 +1218,12 @@ static void SKReleaseOutput(void *ctx, void *owner, sk_output_kind kind, size_t 
                             reserve:^BOOL(NSUInteger bytes) { return [weakServer reserveWebSocketIncomingBytes:bytes]; }
                             release:^(NSUInteger bytes) { [weakServer releaseWebSocketIncomingBytes:bytes]; }];
     __weak typeof(self) weakSelf = self;
-    SKQueueCapture queue = SKCaptureQueue(self.queue);
+    SKQueueCapture queue = SKCaptureConnection(self);
     SKQueueCapture handlerQueue = SKCaptureQueue(server.handlerQueue);
     self.socket = [[SKWebSocket alloc]
         initWithSubprotocol:subprotocol.length > 0 ? subprotocol : nil
                     enqueue:^(SKWebSocketMessageType type, NSData *data, SKWebSocketSendCompletion completion) {
-        dispatch_async(SKCapturedQueue(queue), ^{
+        SKSubmit(queue, ^{
             SKWebSocketSendResult result = SKWebSocketSendResultClosed;
             SKHTTPTransportConnection *connection = weakSelf;
             if (connection) result = [connection enqueueMessageOfType:type data:data];
@@ -1142,7 +1231,7 @@ static void SKReleaseOutput(void *ctx, void *owner, sk_output_kind kind, size_t 
         });
     }
                       close:^(NSUInteger code, NSString *reason) {
-        dispatch_async(SKCapturedQueue(queue), ^{
+        SKSubmit(queue, ^{
             [weakSelf closeWebSocketWithCode:code reason:reason];
         });
     }];
@@ -1232,9 +1321,9 @@ static void SKReleaseOutput(void *ctx, void *owner, sk_output_kind kind, size_t 
     SKWebSocketMessage *message = [[SKWebSocketMessage alloc] initWithType:event.messageType data:event.payload];
     SKWebSocket *socket = self.socket;
     __weak typeof(self) weakSelf = self;
-    SKQueueCapture queue = SKCaptureQueue(self.queue);
+    SKQueueCapture queue = SKCaptureConnection(self);
     SKWebSocketMessageCompletion completion = ^{
-        dispatch_async(SKCapturedQueue(queue), ^{
+        SKSubmit(queue, ^{
             [weakSelf messageConsumedWithToken:token];
         });
     };
@@ -1323,6 +1412,12 @@ static void SKReleaseOutput(void *ctx, void *owner, sk_output_kind kind, size_t 
 #pragma mark - Deadlines
 
 - (void)rearmTimer {
+#ifdef __linux__
+    if (_watch) {
+        sk_epoll_deadline(_watch, sk_next_deadline(_flow.deadlines));
+        return;
+    }
+#endif
     if (self.timerSource == NULL) return;
     NSTimeInterval earliest = sk_next_deadline(_flow.deadlines);
     if (earliest == DBL_MAX) {

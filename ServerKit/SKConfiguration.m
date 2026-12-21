@@ -1,4 +1,5 @@
 #import "SKConfiguration.h"
+#import <ServerKitHTTP/SKHTTPServerConfiguration.h>
 
 @implementation SKConfiguration
 
@@ -76,6 +77,7 @@
             @"x-api-key"
         ]];
         _rejectMalformedJSONRequests = NO;
+        _useEpoll = SKHTTPServerConfiguration.defaultUseEpoll;
         _enableKeepAlive = YES;
         _maxKeepAliveRequests = 100;
         _keepAliveIdleTimeout = 5.0;
@@ -208,6 +210,7 @@
     copy.maxLoggedRequestBodyBytes = self.maxLoggedRequestBodyBytes;
     copy.redactedRequestHeaderNames = self.redactedRequestHeaderNames;
     copy.rejectMalformedJSONRequests = self.rejectMalformedJSONRequests;
+    copy.useEpoll = self.useEpoll;
     copy.enableKeepAlive = self.enableKeepAlive;
     copy.maxKeepAliveRequests = self.maxKeepAliveRequests;
     copy.keepAliveIdleTimeout = self.keepAliveIdleTimeout;

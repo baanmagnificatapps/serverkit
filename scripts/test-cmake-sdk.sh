@@ -52,6 +52,7 @@ expect_usage env -u SERVERKIT_ALLOWED_HOST SERVERKIT_ENV=production ./build/app
 # Worker inspection uses Linux procfs.
 if [[ "$(uname -s)" == Linux ]]; then
     python3 "$root/Tests/Portable/workers.py"
+    SERVERKIT_HTTP_TRANSPORT=epoll python3 "$root/Tests/Portable/workers.py"
 fi
 if SERVERKIT_ENV=production "$cli" test; then exit 1; fi
 sed 's/statusCode, 200/statusCode, 503/' Tests/AppTests.m > Tests/failure.tmp

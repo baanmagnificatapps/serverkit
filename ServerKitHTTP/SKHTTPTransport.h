@@ -4,7 +4,7 @@
 // Threading model: the server's serial transport queue (the control queue)
 // owns the listener, accepting, and the shutdown sequence. Each connection is
 // assigned to one of several serial connection queues (one per core, at most
-// 16) and all of its state, dispatch sources, and callbacks live on that queue.
+// 16) or a native Linux loop. Its state and callbacks stay on that owner.
 // The connection table, connection counts, and aggregate budgets are shared by
 // all connection queues and guarded by a lock inside the server. Delegate and
 // application callbacks run on the concurrent handler queue and re-enter a
@@ -15,6 +15,11 @@
 
 #import "SKHTTPServer.h"
 #import "SKHTTPServerConfiguration.h"
+
+#ifdef __linux__
+#import "Linux/SKHTTPEventLoop.h"
+void SKHTTPConnectionReady(void * _Nonnull context, unsigned ready);
+#endif
 
 @class SKHTTPTransportConnection;
 
@@ -40,6 +45,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// -HTTPServer:shouldAdmitRequestHeaders:.
 @property (nonatomic, assign, readonly) BOOL delegateFiltersAdmission;
 - (uint64_t)nextToken;
+#ifdef __linux__
+- (nullable SKHTTPEventLoop *)loopForQueue:(dispatch_queue_t)queue;
+#endif
 
 - (BOOL)reserveRequestBodyBytes:(NSUInteger)bytes;
 - (void)releaseRequestBodyBytes:(NSUInteger)bytes;
@@ -80,6 +88,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (atomic, assign, readonly, getter=isWebSocket) BOOL webSocket;
 /// Server lock only: whether the connection has moved to the lingering count.
 @property (nonatomic, assign) BOOL countedAsLingering;
+
+// Submit to the connection's serial owner from any thread.
+- (void)enqueue:(dispatch_block_t)work;
 
 // Connection queue only.
 - (void)start;

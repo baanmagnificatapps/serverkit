@@ -43,6 +43,13 @@ static NSError *SKHTTPTransportError(SKHTTPServerErrorCode code, NSString *messa
 }
 
 static BOOL SKHTTPConfigurationIsValid(SKHTTPServerConfiguration *c, NSError **error) {
+#ifndef __linux__
+    if (c.useEpoll) {
+        if (error) *error = SKHTTPTransportError(SKHTTPServerErrorInvalidConfiguration,
+                                                 @"The epoll transport requires Linux.");
+        return NO;
+    }
+#endif
     NSCharacterSet *methodCharacters = [NSCharacterSet characterSetWithCharactersInString:
         @"!#$%&'*+-.^_`|~0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
     BOOL methodsValid = c.allowedHTTPMethods.count > 0 && c.allowedHTTPMethods.count <= 32;
@@ -126,7 +133,6 @@ static BOOL SKHTTPConfigurationIsValid(SKHTTPServerConfiguration *c, NSError **e
 @property (nonatomic, SK_DISPATCH_PROPERTY, nullable) dispatch_source_t acceptSource;
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, SKHTTPTransportConnection *> *connections;
 @property (nonatomic, strong) NSCondition *drainCondition;
-@property (nonatomic, assign) NSUInteger openConnectionCount;
 @property (nonatomic, assign) NSUInteger aggregateRequestBodyBytes;
 @property (nonatomic, assign) NSUInteger aggregateResponseBytes;
 @property (nonatomic, assign) NSUInteger aggregateUploadBufferedBytes;
@@ -139,6 +145,9 @@ static BOOL SKHTTPConfigurationIsValid(SKHTTPServerConfiguration *c, NSError **e
     /// Guards the connection table, the connection counts, and every aggregate
     /// budget, which connection queues share.
     dispatch_queue_t _connectionQueues[SKHTTPMaximumConnectionQueues];
+#ifdef __linux__
+    NSArray<SKHTTPEventLoop *> *_loops;
+#endif
     SKLock _stateLock;
     _Atomic uint64_t _tokenCounter;
 }
@@ -207,8 +216,7 @@ static BOOL SKHTTPConfigurationIsValid(SKHTTPServerConfiguration *c, NSError **e
         [self captureDelegateCapabilities];
         self.hasStarted = YES;
         self.port = sk_bound_port(listener);
-        [self startAcceptingOnDescriptor:listener];
-        return YES;
+        return [self startAcceptingOnDescriptor:listener error:error];
     }
 }
 
@@ -237,8 +245,7 @@ static BOOL SKHTTPConfigurationIsValid(SKHTTPServerConfiguration *c, NSError **e
         self.restrictsUnixPeer = YES;
         self.allowedPeerUID = uid;
         self.port = 0;
-        [self startAcceptingOnDescriptor:listener];
-        return YES;
+        return [self startAcceptingOnDescriptor:listener error:error];
     }
 }
 
@@ -265,8 +272,7 @@ static BOOL SKHTTPConfigurationIsValid(SKHTTPServerConfiguration *c, NSError **e
         [self captureDelegateCapabilities];
         self.hasStarted = YES;
         self.port = sk_bound_port(listener);
-        [self startAcceptingOnDescriptor:listener];
-        return YES;
+        return [self startAcceptingOnDescriptor:listener error:error];
     }
 }
 
@@ -284,7 +290,38 @@ static BOOL SKHTTPConfigurationIsValid(SKHTTPServerConfiguration *c, NSError **e
                                           self.configuration.listenBacklog, error);
 }
 
-- (void)startAcceptingOnDescriptor:(int)listener {
+#ifdef __linux__
+- (SKHTTPEventLoop *)loopForQueue:(dispatch_queue_t)queue {
+    for (NSUInteger i = 0; i < _loops.count; ++i)
+        if (_connectionQueues[i] == queue) return _loops[i];
+    return nil;
+}
+#endif
+
+- (BOOL)startAcceptingOnDescriptor:(int)listener error:(NSError **)error {
+#ifdef __linux__
+    if (self.configuration.useEpoll) {
+        NSMutableArray<SKHTTPEventLoop *> *loops = [NSMutableArray array];
+        // Active and lingering connections have independent caps. Any
+        // shard can end up owning the entire live population after churn.
+        NSUInteger capacity = 2 * self.configuration.maxConcurrentConnections;
+        for (NSUInteger i = 0; i < _connectionQueueCount; ++i) {
+            SKHTTPEventLoop *loop = [[SKHTTPEventLoop alloc] initWithCapacity:capacity ready:SKHTTPConnectionReady];
+            if (!loop) {
+                for (SKHTTPEventLoop *started in loops) [started stop];
+                close(listener);
+                self.hasStarted = NO;
+                self.restrictsUnixPeer = NO;
+                self.port = 0;
+                if (error) *error = SKHTTPTransportError(SKHTTPServerErrorSocketCreation,
+                                                         @"Could not start Linux epoll transport.");
+                return NO;
+            }
+            [loops addObject:loop];
+        }
+        _loops = [loops copy];
+    }
+#endif
     self.listenerDescriptor = listener;
     self.running = YES;
     dispatch_source_t source = dispatch_source_create(DISPATCH_SOURCE_TYPE_READ, (uintptr_t)listener, 0,
@@ -300,10 +337,12 @@ static BOOL SKHTTPConfigurationIsValid(SKHTTPServerConfiguration *c, NSError **e
     dispatch_resume(source);
     [self logEvent:@"http_started" fields:@{
         @"port": [NSString stringWithFormat:@"%lu", (unsigned long)self.port],
+        @"transport": self.configuration.useEpoll ? @"epoll" : @"dispatch",
         @"bind": self.restrictsUnixPeer ? @"inherited-unix" : self.configuration.bindAddress,
         @"max_connections": [NSString stringWithFormat:@"%lu",
                              (unsigned long)self.configuration.maxConcurrentConnections]
     }];
+    return YES;
 }
 
 #pragma mark - Accept
@@ -365,12 +404,8 @@ static BOOL SKHTTPConfigurationIsValid(SKHTTPServerConfiguration *c, NSError **e
                                                                                     identifier:identifier];
     SKLockAcquire(&_stateLock);
     self.connections[@(identifier)] = connection;
-    NSUInteger openCount = self.connections.count;
     SKLockRelease(&_stateLock);
-    [self publishOpenConnectionCount:openCount];
-    dispatch_async(queue, ^{
-        [connection start];
-    });
+    [connection enqueue:^{ [connection start]; }];
     return YES;
 }
 
@@ -405,6 +440,18 @@ static BOOL SKHTTPConfigurationIsValid(SKHTTPServerConfiguration *c, NSError **e
 #pragma mark - Stop
 
 - (void)stop {
+#ifdef __linux__
+    if ([SKHTTPEventLoop isLoopThread]) {
+        // Serialize with accept, but never join the calling thread.
+        dispatch_sync(self.transportQueue, ^{
+            if (!self.hasStarted || self.stopped) return;
+            [self beginShutdown];
+            [self forceCloseConnectionsWaiting:NO];
+            [self finishStop];
+        });
+        return;
+    }
+#endif
     if (dispatch_get_specific(SKHTTPTransportQueueKey) != NULL) {
         // Called from transport work (for example during deallocation): no
         // waiting is possible on a transport queue.
@@ -425,10 +472,23 @@ static BOOL SKHTTPConfigurationIsValid(SKHTTPServerConfiguration *c, NSError **e
     NSTimeInterval timeout = self.configuration.gracefulShutdownTimeout;
     NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:timeout];
     [self.drainCondition lock];
-    while (self.openConnectionCount > 0 && timeout > 0 && [self.drainCondition waitUntilDate:deadline]) {}
+    // Accept has stopped. Read the table itself so concurrent close
+    // notifications cannot publish stale counts out of order.
+    while (timeout > 0) {
+        SKLockAcquire(&_stateLock);
+        BOOL drained = self.connections.count == 0;
+        SKLockRelease(&_stateLock);
+        if (drained || ![self.drainCondition waitUntilDate:deadline]) break;
+    }
     [self.drainCondition unlock];
 
     [self forceCloseConnectionsWaiting:YES];
+#ifdef __linux__
+    // All close commands precede the stop fence. Join outside the control
+    // queue so a delegate calling stop on its loop cannot deadlock.
+    for (SKHTTPEventLoop *loop in _loops) [loop stop];
+    for (SKHTTPEventLoop *loop in _loops) [loop waitUntilStopped];
+#endif
     dispatch_sync(self.transportQueue, ^{
         [self finishStop];
     });
@@ -455,14 +515,12 @@ static BOOL SKHTTPConfigurationIsValid(SKHTTPServerConfiguration *c, NSError **e
     if (source) dispatch_source_cancel(source);
     SKDispatchRelease(source);
     for (SKHTTPTransportConnection *connection in [self connectionSnapshot]) {
-        dispatch_async(connection.queue, ^{
-            [connection beginShutdown];
-        });
+        [connection enqueue:^{ [connection beginShutdown]; }];
     }
 }
 
-/// Force-closes every remaining connection on its own queue. Waits for each
-/// unless the caller is itself running on a transport queue.
+/// Close on each connection's owner. Dispatch synchronizes per queue.
+/// Native loops drain the entire batch before the external stop returns.
 - (void)forceCloseConnectionsWaiting:(BOOL)wait {
     NSArray<SKHTTPTransportConnection *> *connections = [self connectionSnapshot];
     if (connections.count > 0) {
@@ -475,22 +533,25 @@ static BOOL SKHTTPConfigurationIsValid(SKHTTPServerConfiguration *c, NSError **e
         dispatch_queue_t queue = connection.queue;
         if (currentQueue == SKQueueContext(queue)) {
             [connection forceClose];
-        } else if (wait) {
+        } else if (wait && !self.configuration.useEpoll) {
             dispatch_sync(queue, ^{ [connection forceClose]; });
         } else {
-            dispatch_async(queue, ^{ [connection forceClose]; });
+            [connection enqueue:^{ [connection forceClose]; }];
         }
     }
 }
 
 - (void)finishStop {
     if (self.stopped) return;
+#ifdef __linux__
+    for (SKHTTPEventLoop *loop in _loops) [loop stop];
+#endif
     SKLockAcquire(&_stateLock);
     [self.connections removeAllObjects];
     self.activeConnectionCount = 0;
     self.lingeringConnectionCount = 0;
     SKLockRelease(&_stateLock);
-    [self publishOpenConnectionCount:0];
+    [self signalDrained];
     self.stopped = YES;
     self.running = NO;
     [self logEvent:@"http_shutdown_completed" fields:@{}];
@@ -524,14 +585,13 @@ static BOOL SKHTTPConfigurationIsValid(SKHTTPServerConfiguration *c, NSError **e
     } else {
         self.activeConnectionCount -= MIN(self.activeConnectionCount, (NSUInteger)1);
     }
-    NSUInteger openCount = self.connections.count;
+    BOOL drained = self.connections.count == 0;
     SKLockRelease(&_stateLock);
-    [self publishOpenConnectionCount:openCount];
+    if (drained) [self signalDrained];
 }
 
-- (void)publishOpenConnectionCount:(NSUInteger)count {
+- (void)signalDrained {
     [self.drainCondition lock];
-    self.openConnectionCount = count;
     [self.drainCondition broadcast];
     [self.drainCondition unlock];
 }
@@ -548,6 +608,7 @@ static BOOL SKHTTPConfigurationIsValid(SKHTTPServerConfiguration *c, NSError **e
         SKLockAcquire(&self->_stateLock);
         NSDictionary<NSString *, NSNumber *> *statistics = @{
             @"supported": @YES,
+            @"epoll": @(self.configuration.useEpoll),
             @"connections": @(connections.count),
             @"active_connections": @(self.activeConnectionCount),
             @"lingering_connections": @(self.lingeringConnectionCount),

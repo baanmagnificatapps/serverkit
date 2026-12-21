@@ -2,6 +2,15 @@
 
 @implementation SKHTTPServerConfiguration
 
++ (BOOL)defaultUseEpoll {
+#ifdef __linux__
+    const char *value = getenv("SERVERKIT_HTTP_TRANSPORT");
+    return value && strcmp(value, "epoll") == 0;
+#else
+    return NO;
+#endif
+}
+
 + (instancetype)defaultConfiguration {
     return [[self alloc] init];
 }
@@ -11,6 +20,7 @@
     if (self) {
         _bindAddress = @"127.0.0.1";
         _maxConcurrentConnections = 8;
+        _useEpoll = SKHTTPServerConfiguration.defaultUseEpoll;
         _enableKeepAlive = YES;
         _maxKeepAliveRequests = 100;
         _keepAliveIdleTimeout = 5.0;
@@ -66,6 +76,7 @@
     SKHTTPServerConfiguration *copy = [[[self class] allocWithZone:zone] init];
     copy.bindAddress = self.bindAddress;
     copy.maxConcurrentConnections = self.maxConcurrentConnections;
+    copy.useEpoll = self.useEpoll;
     copy.enableKeepAlive = self.enableKeepAlive;
     copy.maxKeepAliveRequests = self.maxKeepAliveRequests;
     copy.keepAliveIdleTimeout = self.keepAliveIdleTimeout;

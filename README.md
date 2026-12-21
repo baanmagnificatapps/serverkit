@@ -255,6 +255,10 @@ export PATH="$PWD/build/sdk/bin:$PATH"
 
 Once the CLI is on your path, [run your first app](#run-your-first-app).
 
+### Linux event loop
+
+Linux apps built from this source can run with native `epoll` for HTTP, streaming uploads and WebSockets. Run `SERVERKIT_HTTP_TRANSPORT=epoll serverkit run` to try it. The default is libdispatch on Linux and macOS. See [transport configuration and testing](docs/http-transport.md#selecting-the-connection-event-loop).
+
 ### Deploy on Linux
 
 to deploy, run these commands from your app folder on linux:

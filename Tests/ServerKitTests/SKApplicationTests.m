@@ -367,6 +367,7 @@ static SKResponse *SKInvokeRouteInline(SKRoute *route, SKRequest *request) {
     configuration.requestHeaderTimeout = 3.0;
     configuration.requestBodyTimeout = 5.0;
     configuration.listenBacklog = 16;
+    configuration.useEpoll = !SKHTTPServerConfiguration.defaultUseEpoll;
     configuration.enableKeepAlive = NO;
     configuration.maxKeepAliveRequests = 12;
     configuration.keepAliveIdleTimeout = 1.5;
@@ -401,6 +402,7 @@ static SKResponse *SKInvokeRouteInline(SKRoute *route, SKRequest *request) {
     XCTAssertEqualWithAccuracy(copy.requestHeaderTimeout, 3.0, 0.001);
     XCTAssertEqualWithAccuracy(copy.requestBodyTimeout, 5.0, 0.001);
     XCTAssertEqual(copy.listenBacklog, (NSUInteger)16);
+    XCTAssertEqual(copy.useEpoll, configuration.useEpoll);
     XCTAssertFalse(copy.enableKeepAlive);
     XCTAssertEqual(copy.maxKeepAliveRequests, (NSUInteger)12);
     XCTAssertEqualWithAccuracy(copy.keepAliveIdleTimeout, 1.5, 0.001);
@@ -446,6 +448,7 @@ static SKResponse *SKInvokeRouteInline(SKRoute *route, SKRequest *request) {
     app.configuration.requestBodyTimeout = 5.0;
     app.configuration.listenBacklog = 16;
     app.configuration.requestTimeout = 2.0;
+    app.configuration.useEpoll = !SKHTTPServerConfiguration.defaultUseEpoll;
     app.configuration.enableKeepAlive = YES;
     app.configuration.maxKeepAliveRequests = 7;
     app.configuration.keepAliveIdleTimeout = 1.25;
@@ -464,6 +467,7 @@ static SKResponse *SKInvokeRouteInline(SKRoute *route, SKRequest *request) {
     XCTAssertEqual(factory.server.requestedPort, (NSUInteger)4321);
     XCTAssertEqualObjects(factory.configuration.bindAddress, @"127.0.0.1");
     XCTAssertEqual(factory.configuration.maxConcurrentConnections, (NSUInteger)5);
+    XCTAssertEqual(factory.configuration.useEpoll, app.configuration.useEpoll);
     XCTAssertTrue(factory.configuration.enableKeepAlive);
     XCTAssertEqual(factory.configuration.maxKeepAliveRequests, (NSUInteger)7);
     XCTAssertEqualWithAccuracy(factory.configuration.keepAliveIdleTimeout, 1.25, 0.001);

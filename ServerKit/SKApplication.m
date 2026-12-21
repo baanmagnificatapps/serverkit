@@ -1192,6 +1192,7 @@ inheritedTCPListener:(int)inheritedTCPListener
             [SKHTTPServerConfiguration defaultConfiguration];
         HTTPConfiguration.bindAddress = configuration.bindAddress;
         HTTPConfiguration.maxConcurrentConnections = MAX((NSUInteger)1, configuration.maxConcurrentConnections);
+        HTTPConfiguration.useEpoll = configuration.useEpoll;
         HTTPConfiguration.enableKeepAlive = configuration.enableKeepAlive;
         HTTPConfiguration.maxKeepAliveRequests = configuration.maxKeepAliveRequests;
         HTTPConfiguration.keepAliveIdleTimeout = configuration.keepAliveIdleTimeout;

@@ -164,6 +164,7 @@ static uint64_t SKTestPhysicalFootprint(void) {
 @property (atomic, assign) BOOL holdStreamFinish;
 @property (atomic, copy) SKHTTPRequestBodyFinishCompletion heldStreamFinish;
 @property (atomic, assign) BOOL inlineCallbacks;
+@property (atomic, assign) BOOL stopInHandler;
 @property (atomic, assign) BOOL skipAdmission;
 @property (atomic, assign) NSUInteger admissionFilterCount;
 @property (atomic, assign) NSUInteger headerCallbackCount;
@@ -171,6 +172,29 @@ static uint64_t SKTestPhysicalFootprint(void) {
 @end
 
 @implementation SKHTTPServerSecurityTests
+
+- (void)testConnectionTransportSelection {
+    SKHTTPServerConfiguration *configuration = [SKHTTPServerConfiguration defaultConfiguration];
+#ifdef __linux__
+    const char *transport = getenv("SERVERKIT_HTTP_TRANSPORT");
+    BOOL expected = transport && strcmp(transport, "epoll") == 0;
+    XCTAssertEqual(configuration.useEpoll, expected);
+    configuration.useEpoll = !expected;
+    configuration.connectionQueueCount = 1;
+    [self startServerWithConfiguration:configuration];
+    XCTAssertEqualObjects([self synchronousStatistics][@"epoll"], @(!expected));
+    NSString *response = [self sendRawRequest:@"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+                                shutdownWrite:NO];
+    XCTAssertEqual([self statusCodeFromResponse:response], 200);
+#else
+    XCTAssertFalse(configuration.useEpoll);
+    configuration.useEpoll = YES;
+    self.server = [[SKDefaultHTTPServerFactory new] serverWithConfiguration:configuration delegate:self];
+    NSError *error = nil;
+    XCTAssertFalse([self.server startOnPort:0 error:&error]);
+    XCTAssertEqual(error.code, SKHTTPServerErrorInvalidConfiguration);
+#endif
+}
 
 - (void)testInheritedUnixListenerRequiresKernelPeerUIDAndPreservesCallerDescriptor {
     NSString *path=[@"/tmp" stringByAppendingPathComponent:[@"skhttp-" stringByAppendingString:NSUUID.UUID.UUIDString]];
@@ -249,6 +273,7 @@ static uint64_t SKTestPhysicalFootprint(void) {
     self.admissionFilterCount = 0;
     self.headerCallbackCount = 0;
     self.lastCallbackQueueLabel = nil;
+    self.stopInHandler = NO;
     [super tearDown];
 }
 
@@ -396,6 +421,28 @@ didReceiveRequestHeaders:(SKHTTPRequest *)request
     NSDictionary *statistics = [self synchronousStatistics];
     XCTAssertEqual([(NSNumber *)statistics[@"upload_buffered_bytes"] unsignedIntegerValue],
                    (NSUInteger)0);
+}
+
+- (void)testReceiverReturnedAfterShutdownStillGetsCancelled {
+    SKHTTPServerConfiguration *configuration = [SKHTTPServerConfiguration defaultConfiguration];
+    configuration.uploadAdmissionTimeout = 0.05;
+    self.streamRequests = YES;
+    self.streamLimit = 1024;
+    self.holdStreamAdmission = YES;
+    [self startServerWithConfiguration:configuration];
+    NSString *response = [self sendRawRequest:
+        @"POST /upload HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\n\r\ndata"
+                                shutdownWrite:NO];
+    XCTAssertEqual([self statusCodeFromResponse:response], 504);
+    [self.server stop];
+    self.server = nil;
+    SKDiscardHTTPRequestBodyReceiver *receiver = [SKDiscardHTTPRequestBodyReceiver new];
+    XCTAssertNotNil(self.heldStreamAdmission);
+    if (self.heldStreamAdmission) self.heldStreamAdmission(SKHTTPRequestBodyAdmissionStream, receiver, 1024, nil);
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:1.0];
+    while (!receiver.cancellations && deadline.timeIntervalSinceNow > 0)
+        [NSThread sleepForTimeInterval:0.005];
+    XCTAssertEqual(receiver.cancellations, (NSUInteger)1);
 }
 
 - (void)testStreamingFinalizationTimeoutCancelsAndIgnoresLateResponse {
@@ -626,6 +673,7 @@ didReceiveRequestHeaders:(SKHTTPRequest *)request
         completion:(SKHTTPResponseCompletion)completion {
     self.receivedRequestCount += 1;
     self.lastRequestTarget = request.target;
+    if (self.stopInHandler) [server stop];
     if (self.retainCallbacks) {
         self.retainedRequest = request;
         self.retainedCompletion = completion;
@@ -665,6 +713,15 @@ didReceiveRequestHeaders:(SKHTTPRequest *)request
                                 shutdownWrite:YES];
     XCTAssertEqual([self statusCodeFromResponse:response], 200);
     XCTAssertEqualObjects(self.lastCallbackQueueLabel, @"com.serverkit.http.handlers");
+}
+
+- (void)testStopFromInlineCallbackDoesNotWaitForItsOwnConnection {
+    self.inlineCallbacks = YES;
+    self.stopInHandler = YES;
+    [self startServerWithConfiguration:[SKHTTPServerConfiguration defaultConfiguration]];
+    [self sendRawRequest:@"GET /stop HTTP/1.1\r\nHost: localhost\r\n\r\n" shutdownWrite:NO];
+    XCTAssertEqual(self.receivedRequestCount, (NSUInteger)1);
+    XCTAssertFalse(self.server.isRunning);
 }
 
 - (void)testInlineRequestCallbacksSkipTheHandlerQueue {
