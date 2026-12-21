@@ -12,30 +12,35 @@ ServerKitHTTP implements HTTP/1.1 and RFC 6455 WebSockets for
 
 ## Selecting the connection event loop
 
-ServerKit uses libdispatch by default. On Linux, opt in to the C event loop
-for accepted sockets with an environment variable before starting the app.
+Starting in 0.7.0, the default HTTP server uses native epoll for accepted
+sockets on Linux. macOS continues to use libdispatch. Rebuild an existing app
+with the new SDK to change its default. An explicit setting in the app
+takes precedence over the environment.
+
+To switch a Linux app to libdispatch, set the environment variable before
+starting it.
 
 ```sh
-SERVERKIT_HTTP_TRANSPORT=epoll serverkit run
+SERVERKIT_HTTP_TRANSPORT=dispatch serverkit run
 ```
 
-For a compiled app, use the same variable with `./build/app`. To select it in
-code, set the option before calling `run` or `listenOnPort:`.
+For a compiled app, use `SERVERKIT_HTTP_TRANSPORT=dispatch ./build/app`.
+To choose libdispatch in code, set the option before calling `run` or
+`listenOnPort:`.
 
 ```objc
-#ifdef __linux__
-    app.configuration.useEpoll = YES;
-#endif
+app.configuration.useEpoll = NO;
 ```
 
 The same property is available on `SKHTTPServerConfiguration` for callers of
 `SKDefaultHTTPServerFactory`. Both configuration classes read the environment
-when created. Only the exact value `epoll` enables it on Linux. An explicit
-assignment overrides the environment. To switch back, set `useEpoll = NO`
-or remove the environment setting and restart. macOS ignores the environment
-setting and rejects an explicit `YES` at startup. An epoll initialization
-failure also fails startup. Check the `transport` field of `http_started` or
-the `epoll` boolean in server statistics.
+when created. On Linux, only the exact value `dispatch` selects libdispatch.
+Unset the variable or set it to `epoll` and restart to restore the default
+when the app has no explicit override.
+
+macOS ignores the environment setting and rejects an explicit `YES` at
+startup. If epoll initialization fails on Linux, startup fails. Check the
+`transport` field of `http_started` or the `epoll` boolean in server statistics.
 
 Both engines use the same parser, admission rules, handler executor, response
 serializer, upload acknowledgements, WebSocket codec, timeouts, resource
@@ -182,7 +187,8 @@ CMake builds the transport fixtures. Run `ctest --test-dir build -L network
 in `scripts/test-transport-cores.sh` run with AddressSanitizer and UBSan.
 On Linux, `ctest --test-dir build -L epoll --output-on-failure` runs the C
 loop tests, application and HTTP suites, and WebSocket transport and wire
-tests with epoll selected. The SDK test exercises rolling worker replacement
-with both transports.
+tests with epoll selected. Use `-L dispatch` to check the libdispatch fallback.
+The SDK test exercises rolling worker replacement with the Linux default
+and the explicit libdispatch fallback.
 The optional `scripts/test-websocket-autobahn.sh` uses Docker and writes
 its report to `build/autobahn/`.

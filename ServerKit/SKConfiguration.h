@@ -15,8 +15,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// not count. Defaults to 64 (256 with production defaults).
 @property (nonatomic, assign) NSUInteger maxConcurrentConnections;
 
-/// Use native Linux epoll for accepted sockets. Defaults to NO unless
-/// SERVERKIT_HTTP_TRANSPORT=epoll on Linux. Unsupported on macOS.
+/// Linux uses epoll for accepted sockets by default. Set this to NO or set
+/// SERVERKIT_HTTP_TRANSPORT=dispatch to use libdispatch. macOS requires NO.
 @property (nonatomic, assign) BOOL useEpoll;
 
 /// Maximum number of background jobs that run concurrently. Defaults to 2.

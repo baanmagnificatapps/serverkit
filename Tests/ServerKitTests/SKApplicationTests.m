@@ -212,6 +212,7 @@ static SKResponse *SKInvokeRouteInline(SKRoute *route, SKRequest *request) {
     XCTAssertTrue([app.configuration.redactedRequestHeaderNames containsObject:@"authorization"]);
     XCTAssertTrue([app.configuration.redactedRequestHeaderNames containsObject:@"cookie"]);
     XCTAssertFalse(app.configuration.rejectMalformedJSONRequests);
+    XCTAssertEqual(app.configuration.useEpoll, SKHTTPServerConfiguration.defaultUseEpoll);
     XCTAssertTrue(app.configuration.enableKeepAlive);
     XCTAssertEqual(app.configuration.maxKeepAliveRequests, (NSUInteger)100);
     XCTAssertEqualWithAccuracy(app.configuration.keepAliveIdleTimeout, 5.0, 0.001);
@@ -262,6 +263,7 @@ static SKResponse *SKInvokeRouteInline(SKRoute *route, SKRequest *request) {
     XCTAssertTrue([configuration.redactedRequestHeaderNames containsObject:@"x-access-token"]);
     XCTAssertTrue([configuration.redactedRequestHeaderNames containsObject:@"x-xsrf-token"]);
     XCTAssertTrue(configuration.rejectMalformedJSONRequests);
+    XCTAssertEqual(configuration.useEpoll, SKHTTPServerConfiguration.defaultUseEpoll);
     XCTAssertTrue(configuration.enableKeepAlive);
     XCTAssertEqual(configuration.maxKeepAliveRequests, (NSUInteger)100);
     XCTAssertEqualWithAccuracy(configuration.keepAliveIdleTimeout, 5.0, 0.001);

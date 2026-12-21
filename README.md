@@ -211,7 +211,7 @@ The result is `Sam`. When you [query a database](developer_documentation.md#runn
 
 ### Linux ARM64 at 200 connections
 
-ServerKit’s native Linux `epoll` loop handled **12.7–13.3% more requests per second** than its default libdispatch transport across these four routes. Its p99 latency was **52.2–59.5% lower**. With epoll, ServerKit handled 41.6–70.8% more requests per second than Vapor and reached 31.9–40.9% of Go’s throughput.
+ServerKit’s native Linux `epoll` loop handled **12.7–13.3% more requests per second** than libdispatch across these four routes. Its p99 latency was **52.2–59.5% lower**. With epoll, ServerKit handled 41.6–70.8% more requests per second than Vapor and reached 31.9–40.9% of Go’s throughput.
 
 | Framework | Plaintext `GET /` | `GET /json` | `GET /hello/bench` | `POST /echo` |
 |---|---:|---:|---:|---:|
@@ -225,7 +225,7 @@ ServerKit’s native Linux `epoll` loop handled **12.7–13.3% more requests per
 
 Figures are **requests per second**, averaged over two five-second runs on an Ubuntu ARM64 VM on a Mac mini. The server and load generator each used one vCPU. Tests used HTTP keep-alive over loopback without TLS or a database. All 34,389,363 measured requests completed without reported HTTP or socket errors.
 
-See the [full comparison](docs/benchmarks-2026-12-21/README.md) for route definitions, results at 50 connections, latency, CPU time, memory and [individual runs](docs/benchmarks-2026-12-21/runs.csv). The [tested source build](https://github.com/baanmagnificatapps/serverkit/commit/985b4940cd715b0d602fadfb40d0c4126e70dad1) offers [epoll as an opt-in setting](#linux-event-loop).
+See the [full comparison](docs/benchmarks-2026-12-21/README.md) for route definitions, results at 50 connections, latency, CPU time, memory and [individual runs](docs/benchmarks-2026-12-21/runs.csv). The [tested source build](https://github.com/baanmagnificatapps/serverkit/commit/985b4940cd715b0d602fadfb40d0c4126e70dad1) used the same binary for both ServerKit rows.
 
 Earlier results include the [Hetzner framework comparison](docs/benchmarks-2026-12-19.md) and [ServerKit 0.5.0 rerun](docs/serverkit-rerun-2026-12-19.md). The machines and CPU assignments differed between tests.
 
@@ -248,7 +248,9 @@ Once the CLI is on your path, [run your first app](#run-your-first-app).
 
 ### Linux event loop
 
-Linux apps built from this source can run with native `epoll` for HTTP, streaming uploads and WebSockets. Run `SERVERKIT_HTTP_TRANSPORT=epoll serverkit run` to try it. The default is libdispatch on Linux and macOS. See [transport configuration and testing](docs/http-transport.md#selecting-the-connection-event-loop).
+Starting with ServerKit 0.7.0, Linux apps use native `epoll` by default for HTTP, streaming uploads and WebSockets. macOS continues to use libdispatch. Rebuild existing apps with the new SDK to pick up the change.
+
+To run a Linux app with libdispatch, use `SERVERKIT_HTTP_TRANSPORT=dispatch serverkit run` or set `app.configuration.useEpoll = NO;` before startup. See [transport configuration and testing](docs/http-transport.md#selecting-the-connection-event-loop).
 
 ### Deploy on Linux
 

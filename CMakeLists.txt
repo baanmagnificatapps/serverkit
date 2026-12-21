@@ -183,16 +183,18 @@ if(BUILD_TESTING)
   add_test(NAME websocket-conformance COMMAND ${CMAKE_COMMAND} -E env SERVERKIT_ECHO_SERVER=$<TARGET_FILE:websocket-echo-server>
     bash "${PROJECT_SOURCE_DIR}/scripts/test-websocket-conformance.sh")
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    foreach(suite SKApplicationTests SKApplicationIntegrationTests SKHTTPServerSecurityTests SKWebSocketTransportTests)
-      add_test(NAME epoll-${suite} COMMAND SKTests ${suite})
-      set_tests_properties(epoll-${suite} PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-        ENVIRONMENT "SERVERKIT_HTTP_TRANSPORT=epoll" FIXTURES_REQUIRED sockets LABELS "network;epoll" TIMEOUT 180)
+    foreach(transport epoll dispatch)
+      foreach(suite SKApplicationTests SKApplicationIntegrationTests SKHTTPServerSecurityTests SKWebSocketTransportTests)
+        add_test(NAME ${transport}-${suite} COMMAND SKTests ${suite})
+        set_tests_properties(${transport}-${suite} PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+          ENVIRONMENT "SERVERKIT_HTTP_TRANSPORT=${transport}" FIXTURES_REQUIRED sockets LABELS "network;${transport}" TIMEOUT 180)
+      endforeach()
+      add_test(NAME ${transport}-smoke COMMAND ${CMAKE_COMMAND} -E env SERVERKIT_HTTP_TRANSPORT=${transport}
+        SERVERKIT_SMOKE_SERVER=$<TARGET_FILE:transport-smoke-server> bash "${PROJECT_SOURCE_DIR}/scripts/test-transport-smoke.sh")
+      add_test(NAME ${transport}-websocket COMMAND ${CMAKE_COMMAND} -E env SERVERKIT_HTTP_TRANSPORT=${transport}
+        SERVERKIT_ECHO_SERVER=$<TARGET_FILE:websocket-echo-server> bash "${PROJECT_SOURCE_DIR}/scripts/test-websocket-conformance.sh")
+      set_tests_properties(${transport}-smoke ${transport}-websocket PROPERTIES FIXTURES_REQUIRED sockets LABELS "network;${transport}" TIMEOUT 180)
     endforeach()
-    add_test(NAME epoll-smoke COMMAND ${CMAKE_COMMAND} -E env SERVERKIT_HTTP_TRANSPORT=epoll
-      SERVERKIT_SMOKE_SERVER=$<TARGET_FILE:transport-smoke-server> bash "${PROJECT_SOURCE_DIR}/scripts/test-transport-smoke.sh")
-    add_test(NAME epoll-websocket COMMAND ${CMAKE_COMMAND} -E env SERVERKIT_HTTP_TRANSPORT=epoll
-      SERVERKIT_ECHO_SERVER=$<TARGET_FILE:websocket-echo-server> bash "${PROJECT_SOURCE_DIR}/scripts/test-websocket-conformance.sh")
-    set_tests_properties(epoll-smoke epoll-websocket PROPERTIES FIXTURES_REQUIRED sockets LABELS "network;epoll" TIMEOUT 180)
   endif()
   add_test(NAME loopback COMMAND python3 -c "import socket; s=socket.socket(); s.bind(('127.0.0.1',0)); s.listen()")
   set_tests_properties(loopback PROPERTIES FIXTURES_SETUP sockets LABELS network)

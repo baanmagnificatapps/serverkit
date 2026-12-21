@@ -16,8 +16,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// close) do not count; they are capped separately at the same number.
 @property (nonatomic, assign) NSUInteger maxConcurrentConnections;
 
-/// Use native Linux epoll for accepted sockets. Defaults to NO unless
-/// SERVERKIT_HTTP_TRANSPORT=epoll on Linux. Unsupported on macOS.
+/// Linux uses epoll for accepted sockets by default. Set this to NO or set
+/// SERVERKIT_HTTP_TRANSPORT=dispatch to use libdispatch. macOS requires NO.
 @property (nonatomic, assign) BOOL useEpoll;
 
 /// Whether HTTP/1.1 keep-alive is allowed. Defaults to YES.

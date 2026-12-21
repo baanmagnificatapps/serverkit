@@ -177,8 +177,14 @@ static uint64_t SKTestPhysicalFootprint(void) {
     SKHTTPServerConfiguration *configuration = [SKHTTPServerConfiguration defaultConfiguration];
 #ifdef __linux__
     const char *transport = getenv("SERVERKIT_HTTP_TRANSPORT");
-    BOOL expected = transport && strcmp(transport, "epoll") == 0;
+    BOOL expected = YES;
+    if (transport && strcmp(transport, "dispatch") == 0) expected = NO;
     XCTAssertEqual(configuration.useEpoll, expected);
+    [self startServerWithConfiguration:configuration];
+    XCTAssertEqualObjects([self synchronousStatistics][@"epoll"], @(expected));
+    [self.server stop];
+
+    // An explicit application setting takes precedence over the environment.
     configuration.useEpoll = !expected;
     configuration.connectionQueueCount = 1;
     [self startServerWithConfiguration:configuration];

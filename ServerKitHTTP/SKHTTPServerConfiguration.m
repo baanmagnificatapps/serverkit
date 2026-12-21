@@ -5,7 +5,7 @@
 + (BOOL)defaultUseEpoll {
 #ifdef __linux__
     const char *value = getenv("SERVERKIT_HTTP_TRANSPORT");
-    return value && strcmp(value, "epoll") == 0;
+    return !value || strcmp(value, "dispatch") != 0;
 #else
     return NO;
 #endif
