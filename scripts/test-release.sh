@@ -54,8 +54,9 @@ test "$(git cat-file -t "v$version")" = tag
 grep -Fx "sha=$(git rev-parse HEAD)" "$tmp/output"
 grep -Fx "tag=v$version" "$tmp/output"
 git diff --exit-code HEAD^ HEAD -- ':!CMakeLists.txt' ':!README.md' ':!docs/releases.md'
-git show HEAD^:README.md | sed -n '/^## Benchmarks/,$p' > "$tmp/history"
-sed -n '/^## Benchmarks/,$p' README.md | cmp "$tmp/history" -
+git show HEAD^:README.md | sed -n '/^## [Bb]enchmarks$/,$p' > "$tmp/history"
+test -s "$tmp/history"
+sed -n '/^## [Bb]enchmarks$/,$p' README.md | cmp "$tmp/history" -
 grep -Fq "project(ServerKit VERSION $version " CMakeLists.txt
 for path in README.md docs/releases.md; do grep -Fq "/releases/tag/v$version" "$path"; done
 echo "Release checks passed"

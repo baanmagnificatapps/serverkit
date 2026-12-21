@@ -1,26 +1,26 @@
-# ServerKit releases
+# serverkit releases
 
-The root `project(ServerKit VERSION …)` in [CMakeLists.txt](../CMakeLists.txt)
-sets the SDK version. Use stable `MAJOR.MINOR.PATCH` versions. During 0.x,
-increment the minor version for new features or breaking changes and the patch
-version for compatible fixes. From 1.0.0 onward, increment the major version for
-breaking changes, minor for compatible features and patch for compatible fixes.
-Reset lower components to zero when incrementing a higher one.
+the `project(ServerKit VERSION …)` line in [CMakeLists.txt](../CMakeLists.txt) sets the sdk version. use three numbers in the order `major.minor.patch`.
 
-## Use a release
+| change | before 1.0.0 | from 1.0.0 |
+|---|---|---|
+| compatible fix | patch | patch |
+| compatible feature | minor | minor |
+| breaking change | minor | major |
 
-For your first app, follow the [macOS quick start](../README.md#install-on-macos) or [Ubuntu quick start](../README.md#install-on-ubuntu), then [run the starter app](../README.md#run-your-first-app).
+when you raise a number, reset the numbers to its right to zero.
 
-GitHub Releases hosts the SDK archives and checksums. The [signed APT repository](https://serverkit.baanmagnificatapps.com/) serves Ubuntu 24.04 AMD64 and ARM64 packages. Maintainers publish the Debian packages separately.
+## use a release
 
-For a manual install, download the archive for your platform and its adjacent `.sha256` file from
-[GitHub Releases](https://github.com/baanmagnificatapps/serverkit/releases/tag/v0.7.1).
-Run the commands below from the download directory.
+for a first app, follow the [macos](../README.md#install-on-macos) or [ubuntu](../README.md#install-on-ubuntu) instructions. then [run the starter app](../README.md#run-your-first-app).
 
-### macOS 13 or later
+the [signed apt repository](https://serverkit.baanmagnificatapps.com/) has ubuntu 24.04 packages for amd64 and arm64.
 
-The ZIP contains universal static XCFrameworks for Apple silicon and Intel,
-plus the command-line tools and CMake SDK.
+to install by hand, download the archive for your system and its `.sha256` file from [github releases](https://github.com/baanmagnificatapps/serverkit/releases/tag/v0.7.1). run the commands below in the directory where you saved both files.
+
+### macos 13 or later
+
+the zip includes static frameworks for apple silicon and intel, the command line tools and the cmake sdk.
 
 ```sh
 archive=serverkit-0.7.1-macOS-XCFrameworks.zip
@@ -28,19 +28,23 @@ shasum -a 256 -c "$archive.sha256" &&
   ditto -x -k "$archive" "$HOME/.local/serverkit/0.7.1"
 ```
 
-In Xcode, add `ServerKitCore.xcframework`, `ServerKitHTTP.xcframework` and
-`ServerKit.xcframework` from `serverkit/XCFrameworks` to **Link Binary With
-Libraries**. Choose **Do Not Embed** for these static libraries. Link Foundation
-and CoreFoundation, enable ARC and modules, and add `-ObjC` to Other Linker
-Flags for Objective-C categories. Import `<ServerKit/ServerKit.h>`.
+to use the frameworks in xcode, open your target’s build settings and build phases.
 
-For PostgreSQL, add DatabaseKit and PostgresKit. For MCP, add MCPKit and
-ServerKitMCP. ViewKit is optional. Test targets using ServerKitTesting also
-need DatabaseKit.
+1. under **link binary with libraries**, add `ServerKitCore.xcframework`, `ServerKitHTTP.xcframework` and `ServerKit.xcframework` from `serverkit/XCFrameworks`. choose **do not embed** for each static library.
+2. link `Foundation` and `CoreFoundation`. enable arc and modules.
+3. add `-ObjC` to **other linker flags** so the linker includes objective-c categories.
+4. import `<ServerKit/ServerKit.h>`.
 
-### Linux x86_64
+| feature | extra frameworks |
+|---|---|
+| postgresql | `DatabaseKit` and `PostgresKit` |
+| mcp | `MCPKit` and `ServerKitMCP` |
+| views | `ViewKit` |
+| tests | `ServerKitTesting` and `DatabaseKit` |
 
-Install the [GNUstep toolchain](linux.md) first. The SDK targets Ubuntu 24.04.
+### linux x86_64
+
+the sdk targets ubuntu 24.04. install the [gnustep build tools](linux.md) first.
 
 ```sh
 archive=serverkit-0.7.1-Linux-x86_64.tar.gz
@@ -49,74 +53,60 @@ sha256sum -c "$archive.sha256" &&
   tar -xzf "$archive" -C "$HOME/.local/serverkit/0.7.1"
 ```
 
-### Command-line tools for manual archive installs
+### command-line tools for manual archive installs
+
+add the sdk to your path and check its version.
 
 ```sh
 export PATH="$HOME/.local/serverkit/0.7.1/serverkit/bin:$PATH"
 serverkit --version
 ```
 
-Keep each SDK in its own directory. New apps record the exact installed version
-in their CMakeLists.txt. Existing apps can opt in by replacing their unversioned
-lookup with a pin such as
+keep each sdk in a separate directory. new apps record the exact sdk version in `CMakeLists.txt`. to use a specific release in an older app, replace its `find_package` line with this one.
 
 ```cmake
 find_package(ServerKit 0.7.1 EXACT CONFIG REQUIRED)
 ```
 
-To upgrade, select the new SDK on PATH, update the pin, then run
-`serverkit test` and `serverkit build`. Redeploy the rebuilt binary.
-A version pin identifies a release, so use a published archive or the tagged
-source for reproducibility. Development checkouts can share a version number.
+to upgrade, put the new sdk first on `PATH` and update the version in the app. run `serverkit test` and `serverkit build`, then deploy the new binary. use a published archive or the tagged source if you need to repeat a build. development commits can share a version number.
 
-## Publish a release
+## publish a release
 
-Choose the next stable version and merge the changes you want to ship into
-`main`. Wait for CI to pass. Use **one** of the following entry points.
+merge the changes into `main` and wait for ci to pass. choose a version higher than the one in `CMakeLists.txt`.
 
-### From a terminal
+the examples below use `0.6.0`. replace it with the version you want to publish.
 
-Run from a ServerKit checkout with Git, Bash, Python 3 and push access to
-`origin`. For example, to release 0.6.0, preview the changes first if desired.
+### from a terminal
+
+you need git, bash, python 3 and permission to push to `origin`. the first command previews the changes. the second pushes the release commit and tag.
 
 ```sh
 ./release.sh --dry-run 0.6.0
 ./release.sh 0.6.0
 ```
 
-The script fetches the latest `origin/main` and uses a temporary worktree.
-Local commits, staged files and edits stay in your checkout. To bring a clean
-local `main` up to date after publication, run `git pull --ff-only` on it.
+the script fetches `origin/main` and works in a temporary git worktree. local commits, staged files and other edits stay in your checkout. the script exits after the push. follow the build in [github actions](https://github.com/baanmagnificatapps/serverkit/actions).
 
-### From GitHub
+after publication, run `git pull --ff-only` from a clean local `main` to get the release commit.
 
-Open [Actions → Release ServerKit](https://github.com/baanmagnificatapps/serverkit/actions/workflows/release.yml),
-choose **Run workflow**, select `main`, and enter the version without a leading
-`v`. The workflow uses the repository token. Repository rules must allow the
-workflow to push to `main` and create release tags.
+### from github
 
-### What happens next
+open [release serverkit](https://github.com/baanmagnificatapps/serverkit/actions/workflows/release.yml) in github actions. choose **run workflow**, select `main` and enter the version without the leading `v`.
 
-Both paths use [release.sh](../release.sh). The version must be newer than
-the one in CMake. The script updates CMake and the installation examples,
-commits the changes and pushes `main` and the annotated `vX.Y.Z` tag together.
-A rejected push leaves both remote references unchanged.
+the repository token needs permission to push to `main` and create tags.
 
-The local command returns after the push. Check [Actions](https://github.com/baanmagnificatapps/serverkit/actions)
-for publication status. A tag push starts the [build workflow](../.github/workflows/linux.yml)
-automatically. The GitHub button calls the same build workflow directly.
-Ordinary branch pushes, pull requests and manual runs of **ServerKit CI and
-releases** run CI without publishing.
+### what happens next
 
-Linux CI runs the PostgreSQL integration tests. Both platforms test the
-SDKs at the tagged commit. Once both pass, the workflow publishes the Linux
-x86_64 SDK, universal macOS XCFramework ZIP and SHA-256 files. It downloads
-the assets again and compares them with the tested builds. Ubuntu APT signing
-and publication remain a separate step.
+1. [release.sh](../release.sh) updates the cmake version and install examples, then commits them. it pushes `main` and the annotated `vX.Y.Z` tag together. if git rejects the push, neither changes.
+2. a tag push starts the [build workflow](../.github/workflows/linux.yml). the github release button calls it directly. ordinary branch pushes, pull requests and manual runs of **serverkit ci and releases** only run tests.
+3. linux and macos build and test the tagged sdk. linux also runs the postgresql tests. follow progress in [actions](https://github.com/baanmagnificatapps/serverkit/actions).
+4. after both pass, github publishes the linux x86_64 archive, the universal macos zip and the sha-256 files. the workflow downloads the files and compares them with the tested builds.
 
-If a build fails after the push, the commit and tag remain. For a transient
-failure, re-run the failed jobs in Actions. Use a newer version if code changes
-are needed. To read the recorded result over Git, substitute your release tag.
+maintainers sign and publish the ubuntu packages separately.
+
+if a build fails after the push, the commit and tag stay in place. retry a temporary failure in actions. if the sdk needs a code change, publish a new version.
+
+to read the result over git, replace `v0.6.0` with the tag you want to check.
 
 ```sh
 git fetch origin refs/notes/serverkit-releases:refs/notes/serverkit-releases

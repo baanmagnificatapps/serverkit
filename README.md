@@ -1,12 +1,11 @@
-# ServerKit
+# serverkit
 
-ServerKit is an Objective-C web framework for macOS and Ubuntu. Create an application, register asynchronous routes and send the app a `run` message.
+serverkit is an objective-c web framework for macos and ubuntu. this app reads a name from the url and returns it as json.
 
 ```objc
 #import <ServerKit/ServerKit.h>
 
-int main(void)
-{
+int main(void) {
     @autoreleasepool {
         SKApplication *app = [SKApplication new];
 
@@ -20,61 +19,30 @@ int main(void)
 }
 ```
 
-## Installation
+## installation
 
-On macOS 13 or later, install Apple's Command Line Tools and CMake 3.25 or newer first. On Ubuntu 24.04 LTS, enable Universe and install `curl` and `ca-certificates`. Run the same command on either platform.
+| system | what you need |
+|---|---|
+| macos 13 or later, apple silicon or intel | apple command line tools and cmake 3.25 or later |
+| ubuntu 24.04 lts, amd64 or arm64 | the universe repository, `curl` and `ca-certificates` |
+
+run this command on either system.
 
 ```sh
 curl -fsSL https://serverkit.baanmagnificatapps.com/install.sh | bash
 ```
 
-On macOS, the [installer](install.sh) verifies the latest stable SDK, installs it under `~/.local/serverkit` and updates your zsh or Bash login profile. Open a new terminal or run the printed `export` command. On Ubuntu, it uses sudo to register the signed repository and install ServerKit and its dependencies with APT.
+on macos, the [installer](install.sh) verifies the sdk checksum, installs the latest stable release in `~/.local/serverkit` and updates your zsh or bash profile. open a new terminal or run the `export` command it prints.
 
-[Run your first app](#run-your-first-app) or choose a specific release by replacing `| bash` with `| bash -s -- --version 0.7.1`. To install manually, follow the [macOS](#install-on-macos) or [Ubuntu](#install-on-ubuntu) instructions below.
+on ubuntu, the installer uses `sudo` to add the signed apt repository and install serverkit and its dependencies.
 
-## Manual installation
+to install a specific version, replace `| bash` with `| bash -s -- --version 0.7.1`.
 
-### Install on macOS
+for manual setup, see the instructions for [macos](#install-on-macos) or [ubuntu](#install-on-ubuntu).
 
-ServerKit 0.7.1 supports macOS 13 or later on Apple silicon and Intel. You'll need Apple's Command Line Tools and CMake 3.25 or newer. If needed, run `xcode-select --install` and finish the installer. With Homebrew, run `brew install cmake` to install CMake.
+## run your first app
 
-From the [0.7.1 release assets](https://github.com/baanmagnificatapps/serverkit/releases/tag/v0.7.1), download `serverkit-0.7.1-macOS-XCFrameworks.zip` and its matching `.zip.sha256` file into Downloads. Verify the ZIP and extract the SDK.
-
-```sh
-cd "$HOME/Downloads"
-archive=serverkit-0.7.1-macOS-XCFrameworks.zip
-shasum -a 256 -c "$archive.sha256" &&
-  ditto -x -k "$archive" "$HOME/.local/serverkit/0.7.1"
-```
-
-After the checksum reports `OK` and extraction finishes, add the CLI to your current shell.
-
-```sh
-export PATH="$HOME/.local/serverkit/0.7.1/serverkit/bin:$PATH"
-```
-
-For new Terminal windows, add that same `export` line to `~/.zshrc` if you use zsh. The ZIP also includes [XCFrameworks for Xcode projects](docs/releases.md#macos-13-or-later).
-
-### Install on Ubuntu
-
-On Ubuntu 24.04 LTS (AMD64 or ARM64), enable Universe and make sure `curl` and `ca-certificates` are installed. Add the [ServerKit repository](https://serverkit.baanmagnificatapps.com/) once per machine. The source file includes the repository signing key.
-
-```sh
-curl -fsSLo serverkit.sources https://serverkit.baanmagnificatapps.com/serverkit.sources &&
-  echo 'b6a2386a87469a5da56110c321d82de0342d46ece87045a680cc0631fc366bbe  serverkit.sources' | sha256sum -c - &&
-  sudo install -m 0644 serverkit.sources /etc/apt/sources.list.d/serverkit.sources
-```
-
-Once the checksum passes and the file is installed, APT handles the compiler, SDK and GNUstep dependencies.
-
-```sh
-sudo apt update
-sudo apt install serverkit
-```
-
-### Run your first app
-
-On either platform, check the CLI version, create `~/myApp` and start the server. `serverkit run` compiles the app automatically.
+the same commands work on both systems. `serverkit run` builds the app and starts the server.
 
 ```sh
 cd "$HOME"
@@ -84,22 +52,64 @@ cd myApp
 serverkit run
 ```
 
-Open [the greeting](http://127.0.0.1:3000/hello/sam) or run this in a second terminal.
+open [the greeting](http://127.0.0.1:3000/hello/sam) in a browser or run this command in a second terminal.
 
 ```sh
 curl http://127.0.0.1:3000/hello/sam
 ```
 
-You should see `{"hello":"sam"}`. Try changing `sam` in the URL. Then press Ctrl+C in the server terminal and run these commands from the app directory to list routes and run the generated tests.
+the server returns `{"hello":"sam"}`. change `sam` in the url to see how the route uses the name.
+
+press `ctrl+c` in the server terminal. from the app directory, list the routes and run the tests.
 
 ```sh
 serverkit routes
 serverkit test
 ```
 
-## Developer tools
+## manual installation
 
-You can change optional modules from your project root at any time.
+### install on macos
+
+run `xcode-select --install` if you need the command line tools. if you use homebrew, run `brew install cmake`.
+
+download `serverkit-0.7.1-macOS-XCFrameworks.zip` and its `.sha256` file from [release 0.7.1](https://github.com/baanmagnificatapps/serverkit/releases/tag/v0.7.1). save both files in `Downloads`. these commands unpack the sdk only if the checksum matches.
+
+```sh
+cd "$HOME/Downloads"
+archive=serverkit-0.7.1-macOS-XCFrameworks.zip
+shasum -a 256 -c "$archive.sha256" &&
+  ditto -x -k "$archive" "$HOME/.local/serverkit/0.7.1"
+```
+
+when the check prints `OK` and the files finish unpacking, add the tools to your path.
+
+```sh
+export PATH="$HOME/.local/serverkit/0.7.1/serverkit/bin:$PATH"
+```
+
+if you use zsh, add the same line to `~/.zshrc` for future terminal sessions. the zip also contains [frameworks for xcode](docs/releases.md#macos-13-or-later).
+
+### install on ubuntu
+
+add the [serverkit repository](https://serverkit.baanmagnificatapps.com/) once per machine. the source file includes the signing key.
+
+```sh
+curl -fsSLo serverkit.sources https://serverkit.baanmagnificatapps.com/serverkit.sources &&
+  echo 'b6a2386a87469a5da56110c321d82de0342d46ece87045a680cc0631fc366bbe  serverkit.sources' | sha256sum -c - &&
+  sudo install -m 0644 serverkit.sources /etc/apt/sources.list.d/serverkit.sources
+```
+
+after the checksum passes and the file is in place, install serverkit. apt also installs the compiler, sdk and gnustep libraries.
+
+```sh
+sudo apt update
+sudo apt install serverkit
+```
+
+## developer tools
+
+add or remove modules from the project directory.
 
 ```sh
 serverkit add postgres viewkit
@@ -107,26 +117,28 @@ serverkit remove viewkit
 serverkit modules
 ```
 
-Commit `modules.cmake` to share the selection. See [managing modules](developer_documentation.md#change-modules-in-an-existing-app).
+commit `modules.cmake` so other developers use the same [modules](developer_documentation.md#change-modules-in-an-existing-app).
 
-New projects include an `AGENTS.md` guide for coding assistants. Use
-`serverkit docs routing` for offline examples and `serverkit context --json`
-to inspect a trusted app’s routes, middleware, modules, migrations and MCP
-tools. Use `serverkit db:schema --json` for PostgreSQL column metadata.
+each new app includes `AGENTS.md` with project instructions for coding assistants.
 
-Run `serverkit mcp` to connect an editor over stdio. Its default tools read
-SDK docs and list migration filenames. See [developer tools](developer_documentation.md#developer-tools)
-for the optional permissions and CLI examples.
+| command | what it does |
+|---|---|
+| `serverkit docs routing` | shows routing examples offline |
+| `serverkit context --json` | lists routes, middleware, modules, migrations and mcp tools in a trusted app |
+| `serverkit db:schema --json` | lists postgresql tables and columns |
+| `serverkit mcp` | starts a local mcp server for your editor over standard input and output |
 
-## Basic routing setup
+by default, the local mcp server can read sdk docs and list migration filenames. see [developer tools](developer_documentation.md#developer-tools) for other permissions and examples.
 
-Open `main.m` and find the greeting shown above. The starter also includes `GET /` and `POST /echo`. Change the JSON key from `@"hello"` to `@"welcome"` and restart with `serverkit run`. Restore the original key before running the generated tests.
+## basic routing setup
 
-## Controllers and dependency injection
+`main.m` defines `GET /`, `GET /hello/:name` and `POST /echo`. to change the greeting, replace `@"hello"` with `@"welcome"` and restart the app with `serverkit run`. the generated tests expect `@"hello"`, so change it back before you run them.
 
-Move the greeting into a controller when you want to group related routes. Add these two files under `Sources/`. Both the application and its tests compile that directory automatically.
+## controllers and dependency injection
 
-**HelloController.h**
+a controller groups related routes. to move the greeting into a controller, add these files under `Sources/`. the app and its tests both compile the files in that directory.
+
+**`HelloController.h`**
 
 ```objc
 #import <ServerKit/ServerKit.h>
@@ -136,7 +148,7 @@ Move the greeting into a controller when you want to group related routes. Add t
 @end
 ```
 
-**HelloController.m**
+**`HelloController.m`**
 
 ```objc
 #import "HelloController.h"
@@ -145,8 +157,7 @@ Move the greeting into a controller when you want to group related routes. Add t
     NSString *_greeting;
 }
 
-- (instancetype)initWithGreeting:(NSString *)greeting
-{
+- (instancetype)initWithGreeting:(NSString *)greeting {
     self = [super init];
     if (self) {
         _greeting = [greeting copy];
@@ -154,31 +165,31 @@ Move the greeting into a controller when you want to group related routes. Add t
     return self;
 }
 
-- (void)registerRoutes:(SKApplication *)app
-{
+- (void)registerRoutes:(SKApplication *)app {
     [app get:@"/hello/:name" target:self action:@selector(show:completion:)];
 }
 
-- (void)show:(SKRequest *)request completion:(SKRouteCompletion)finish
-{
+- (void)show:(SKRequest *)request completion:(SKRouteCompletion)finish {
     finish([SKResponse json:@{_greeting: request.params[@"name"]}]);
 }
 
 @end
 ```
 
-Import `"HelloController.h"` at the top of `main.m`. Replace only the existing greeting route with these lines.
+add `#import "HelloController.h"` at the top of `main.m`. replace the greeting route with these two lines.
 
 ```objc
 HelloController *controller = [[HelloController alloc] initWithGreeting:@"hello"];
 [app registerController:controller];
 ```
 
-Run `serverkit routes` to see the controller name, then `serverkit test`. The generated tests use `[SKApplication testApplication]` to exercise your actual configuration without opening a port. Both blocks and target actions call their completion exactly once. You can inject a database pool or a service through the same initializer pattern. See [setting up routes](developer_documentation.md#setting-up-routes).
+run `serverkit routes` to check the controller name. then run `serverkit test`. the tests call `[SKApplication testApplication]` to load the app configuration without opening a port.
 
-## Model objects
+each handler must call its completion once. this applies to blocks and controller methods. here the controller takes a greeting as an argument. it can take a database pool or a service the same way. see [setting up routes](developer_documentation.md#setting-up-routes).
 
-A model is an ordinary Objective-C object. This example maps the `display_name` column to the `name` property.
+## model objects
+
+a model is an objective-c object. this one maps the database column `display_name` to the property `name`.
 
 ```objc
 #import <DatabaseKit/DatabaseKit.h>
@@ -196,50 +207,54 @@ A model is an ordinary Objective-C object. This example maps the `display_name` 
 @end
 ```
 
-Inside a method that imports your model, try mapping a row without a database.
+this example creates a row in memory. run it inside a method that can use `User`.
 
 ```objc
-DBKRow *row = [[DBKRow alloc] initWithValues:@{@"display_name": @"Sam"}];
+DBKRow *row = [[DBKRow alloc] initWithValues:@{@"display_name": @"sam"}];
 NSError *error = nil;
 User *user = [DBKModelMapper modelOfClass:User.class fromRow:row error:&error];
 NSLog(@"%@", user.name);
 ```
 
-The result is `Sam`. When you [query a database](developer_documentation.md#running-sql), pass a row from the result to the same mapper.
+the example prints `sam`. when you [run a sql query](developer_documentation.md#running-sql), pass a row from the result to the same mapper.
 
-## Reliability
+## reliability
 
-ServerKit’s [reliability suite](docs/reliability/README.md) checks that credentials, cookies, session data and response bodies stay with the right request as clients reuse connections. It also exercises timeouts, disconnects, WebSockets, database rollbacks and graceful shutdown. The [Linux ARM64 test report](docs/reliability/2026-12-21/README.md) includes resource measurements for epoll and libdispatch.
+the [reliability tests](docs/reliability/README.md) check that one request cannot see another request’s credentials, cookies, session data or response body. they also cover timeouts, disconnects, websockets, database rollbacks and shutdown.
 
-## Benchmarks
+the [eight-hour linux test](docs/reliability/2026-12-21/README.md) checked 5,946,175 responses on epoll and libdispatch. all matched. memory use grew by about 17 MiB per server during the last 5½ hours.
 
-### Linux ARM64 at 200 connections
+## benchmarks
 
-ServerKit’s native Linux `epoll` loop handled **12.7–13.3% more requests per second** than libdispatch across these four routes. Its p99 latency was **52.2–59.5% lower**. With epoll, ServerKit handled 41.6–70.8% more requests per second than Vapor and reached 31.9–40.9% of Go’s throughput.
+### linux arm64 at 200 connections
 
-| Framework | Plaintext `GET /` | `GET /json` | `GET /hello/bench` | `POST /echo` |
+the table shows requests per second. each value is the average of two five-second runs.
+
+| framework | plaintext `GET /` | `GET /json` | `GET /hello/bench` | `POST /echo` |
 |---|---:|---:|---:|---:|
-| Rust Axum | 253,172 | 223,173 | 214,851 | 152,679 |
-| Go net/http | 115,329 | 97,062 | 113,516 | 83,681 |
-| **ServerKit (epoll)** | 41,851 | 39,666 | 36,202 | 30,318 |
-| **ServerKit (libdispatch)** | 37,046 | 35,025 | 32,128 | 26,881 |
-| Swift Vapor | 27,984 | 23,224 | 25,561 | 19,362 |
-| FastAPI / Uvicorn | 11,714 | 10,987 | 10,427 | 8,971 |
-| Rails / Puma | 7,121 | 6,667 | 6,724 | 7,260 |
+| rust axum | 253,172 | 223,173 | 214,851 | 152,679 |
+| go net/http | 115,329 | 97,062 | 113,516 | 83,681 |
+| **serverkit (epoll)** | 41,851 | 39,666 | 36,202 | 30,318 |
+| **serverkit (libdispatch)** | 37,046 | 35,025 | 32,128 | 26,881 |
+| swift vapor | 27,984 | 23,224 | 25,561 | 19,362 |
+| fastapi / uvicorn | 11,714 | 10,987 | 10,427 | 8,971 |
+| rails / puma | 7,121 | 6,667 | 6,724 | 7,260 |
 
-Figures are **requests per second**, averaged over two five-second runs on an Ubuntu ARM64 VM on a Mac mini. The server and load generator each used one vCPU. Tests used HTTP keep-alive over loopback without TLS or a database. All 34,389,363 measured requests completed without reported HTTP or socket errors.
+switching from libdispatch to epoll increased serverkit’s request rate by 12.7–13.3%. p99 latency fell by 52.2–59.5%. with epoll, serverkit handled 41.6–70.8% more requests per second than vapor and reached 31.9–40.9% of go’s throughput.
 
-See the [full comparison](docs/benchmarks-2026-12-21/README.md) for route definitions, results at 50 connections, latency, CPU time, memory and [individual runs](docs/benchmarks-2026-12-21/runs.csv). The [tested source build](https://github.com/baanmagnificatapps/serverkit/commit/985b4940cd715b0d602fadfb40d0c4126e70dad1) used the same binary for both ServerKit rows.
+an arm64 virtual machine on a mac mini ran ubuntu. the server and load generator each had one virtual cpu. requests used local http connections with keep-alive. the test used no tls or database. the load generator reported no http or socket errors in 34,389,363 requests.
 
-Earlier results include the [Hetzner framework comparison](docs/benchmarks-2026-12-19.md) and [ServerKit 0.5.0 rerun](docs/serverkit-rerun-2026-12-19.md). The machines and CPU assignments differed between tests.
+the [full comparison](docs/benchmarks-2026-12-21/README.md) covers the routes, results at 50 connections, latency, cpu time and memory. both serverkit rows used the [same build](https://github.com/baanmagnificatapps/serverkit/commit/985b4940cd715b0d602fadfb40d0c4126e70dad1). see the [individual runs](docs/benchmarks-2026-12-21/runs.csv) for the measurements.
+
+the earlier [hetzner comparison](docs/benchmarks-2026-12-19.md) and [serverkit rerun](docs/serverkit-rerun-2026-12-19.md) used different hardware and cpu settings.
 
 ## deployment and build
 
-If you installed the macOS SDK or Ubuntu package above, skip to [deploy on Linux](#deploy-on-linux).
+if you installed the sdk or the ubuntu package, skip to [deploy on linux](#deploy-on-linux).
 
-on a mac, install the apple command line tools and cmake 3.25 or newer. on linux, follow the [linux setup guide](docs/linux.md) first.
+to build from source on a mac, install the apple command line tools and cmake 3.25 or later. on linux, follow the [linux setup guide](docs/linux.md).
 
-from the serverkit folder, build and install the tools:
+run these commands from the serverkit repository.
 
 ```sh
 cmake -S . -B build/sdk-build -DCMAKE_BUILD_TYPE=Release
@@ -248,17 +263,17 @@ cmake --install build/sdk-build --prefix "$PWD/build/sdk"
 export PATH="$PWD/build/sdk/bin:$PATH"
 ```
 
-Once the CLI is on your path, [run your first app](#run-your-first-app).
+you can now [run your first app](#run-your-first-app).
 
-### Linux event loop
+### linux event loop
 
-Starting with ServerKit 0.7.0, Linux apps use native `epoll` by default for HTTP, streaming uploads and WebSockets. macOS continues to use libdispatch. Rebuild existing apps with the new SDK to pick up the change.
+since 0.7.0, linux apps use `epoll` by default for http, streaming uploads and websockets. macos uses libdispatch. rebuild older apps with the new sdk to use the new default.
 
-To run a Linux app with libdispatch, use `SERVERKIT_HTTP_TRANSPORT=dispatch serverkit run` or set `app.configuration.useEpoll = NO;` before startup. See [transport configuration and testing](docs/http-transport.md#selecting-the-connection-event-loop).
+to use libdispatch on linux, run `SERVERKIT_HTTP_TRANSPORT=dispatch serverkit run` or set `app.configuration.useEpoll = NO;` before startup. see [event loop settings](docs/http-transport.md#selecting-the-connection-event-loop).
 
-### Deploy on Linux
+### deploy on linux
 
-to deploy, run these commands from your app folder on linux:
+replace `example.com` with your domain. run these commands from the app directory on linux.
 
 ```sh
 serverkit test
@@ -266,6 +281,6 @@ serverkit build
 SERVERKIT_ENV=production SERVERKIT_ALLOWED_HOST=example.com ./build/app
 ```
 
-replace `example.com` with your domain. keep the app on loopback and put a reverse proxy in front of it to handle https and replace forwarded headers. see the [systemd example](Deployment/Linux/serverkit-app.service) to run it as a service.
+keep the app on loopback. use a reverse proxy to handle https and replace forwarded headers. the [systemd example](Deployment/Linux/serverkit-app.service) shows how to run the app as a service.
 
-for more examples, see the [developer guide](developer_documentation.md). you can also read the [security log](security_log.md).
+see the [developer guide](developer_documentation.md) for more examples and the [security log](security_log.md) for past fixes.

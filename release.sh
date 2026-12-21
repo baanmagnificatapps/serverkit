@@ -49,11 +49,11 @@ for name, start, end in [
     ("docs/releases.md", "## Use a release", "## Publish a release"),
 ]:
     path = Path(name)
-    before, section, tail = path.read_text().partition(start)
-    current, following, after = tail.partition(end)
-    if not following or f"/releases/tag/v{old}" not in current:
+    text = path.read_text()
+    section = re.search(rf"^{re.escape(start)}$.*?^{re.escape(end)}$", text, re.I | re.M | re.S)
+    if not section or f"/releases/tag/v{old}" not in section[0]:
         sys.exit(f"Check version references in {name}")
-    path.write_text(before + section + current.replace(old, version) + following + after)
+    path.write_text(text[:section.start()] + section[0].replace(old, version) + text[section.end():])
 PY
   git add -- CMakeLists.txt README.md docs/releases.md
   git diff --cached --check

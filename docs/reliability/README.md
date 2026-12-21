@@ -1,12 +1,12 @@
-# ServerKit reliability testing
+# serverkit reliability tests
 
-The suite checks **who receives each response** and **what the server retains after the request**. The load generator starts its own server on loopback, creates synthetic identities and checks every response. It accepts a test binary and a transport, with no option to target a running service.
+the tests check that each client gets its own response and that the server releases request data after use. the test program starts a local server, creates test identities and checks every response. it takes a test binary and a transport. it has no option to target a running service.
 
-[2026-12-21 results and traces · Ubuntu ARM64 and macOS](2026-12-21/README.md)
+[results and measurements from 21 december 2026](2026-12-21/README.md)
 
-## Quick checks
+## quick checks
 
-Run from the repository root with CMake 3.25+, Clang, Python 3.9+ and the framework build dependencies. On Linux see the [toolchain instructions](../linux.md). A normal CMake test build includes the fixtures. They are excluded from the installed SDK.
+run these commands from the repository root. you need cmake 3.25 or later, clang, python 3.9 or later and the framework’s build dependencies. see the [linux setup](../linux.md) for the docker image.
 
 ```sh
 cmake -S . -B build/reliability -DCMAKE_BUILD_TYPE=Release
@@ -15,28 +15,34 @@ ctest --test-dir build/reliability --no-tests=error --output-on-failure \
   -R '^(SKIsolationTests|reliability-.*)$'
 ```
 
-The quick tests run on dispatch on macOS and on both epoll and dispatch on Linux. To repeat only the live workloads against a prebuilt directory, run `bash scripts/test-reliability.sh build/reliability quick`.
+the test build includes the sample servers. the installed sdk leaves them out. macos tests use dispatch. linux tests use both epoll and dispatch.
 
-| Coverage | What the test checks |
+if you already built the tests, run `bash scripts/test-reliability.sh build/reliability quick` to repeat the local network tests.
+
+| test | what it checks |
 |---|---|
-| [Object isolation](../../Tests/ServerKitTests/SKIsolationTests.m) | Concurrent first reads of lazy fields, mutable header and body snapshots, cookie responses derived from a shared template, reverse-order session completion and job capture release |
-| [HTTP and sessions](../../Tests/Reliability/fixture.py) | Alternate private and anonymous requests over one socket. Compare method, parameters, JSON, body length, bearer token, headers, cookies and forwarded identity. Replay a session, then omit it. Reject unexpected fields, duplicate JSON keys, wrong owners and stale response bytes. |
-| [Lifecycle](../../Tests/Reliability/lifecycle.py) | Check 400, 408, 413, 500, 503 and 504 responses, late callbacks, disconnects, a stalled reader, healthy follow-up requests, MCP identity changes and shutdown during active requests. |
-| [WebSockets](../../Tests/Reliability/websockets.py) | Verify a different binary payload per client and message, interleave early disconnects and require a healthy final client. |
-| [Application lifetime](../../Tests/ServerKitTests/SKApplicationIntegrationTests.m) | Check that completed uploads and session requests are released before the application stops. |
-| [PostgreSQL](../../Tests/ServerKitTests/PGKTransactionPostgresIntegrationTests.m) | Force a rollback in a one-connection pool. Verify the next borrower sees neither the previous transaction’s local tenant setting nor its inserted row. |
+| [object isolation](../../Tests/ServerKitTests/SKIsolationTests.m) | several threads read the same request fields for the first time. the test also changes a header and body after creating a response, sets cookies on copies of a response, finishes sessions in reverse order and checks that jobs release the objects they use. |
+| [http and sessions](../../Tests/Reliability/fixture.py) | the client switches between signed-in and anonymous requests on one socket. it sends a session cookie, then leaves it out. it checks the method, parameters, json, body length, token, headers, cookies and forwarded identity. unexpected fields, duplicate json keys and data from earlier responses fail the test. |
+| [connections](../../Tests/Reliability/lifecycle.py) | the client checks `400`, `408`, `413`, `500`, `503` and `504` responses. it tests late callbacks, disconnects, a slow reader, recovery, changing mcp users and shutdown with requests in progress. |
+| [websockets](../../Tests/Reliability/websockets.py) | each message has different binary data. some clients disconnect early. a final client checks that the server still works. |
+| [request lifetime](../../Tests/ServerKitTests/SKApplicationIntegrationTests.m) | completed uploads and session requests must leave memory before the app stops. |
+| [postgresql](../../Tests/ServerKitTests/PGKTransactionPostgresIntegrationTests.m) | the test forces a rollback in a pool with one connection. the next user must see neither the previous tenant setting nor the inserted row. |
 
-## Full integration run
+## full integration run
 
-Use a non-root account with curl, OpenSSL, libpq and PostgreSQL server tools available. Set `PG_BINDIR` if `pg_config --bindir` does not locate `initdb` and `pg_ctl`. The [database helper](../../scripts/test-disposable-postgres.sh) creates an isolated cluster with a random password and loopback port. It overrides the integration URL and removes the cluster after the run. No application database is needed.
+use a non-root account with curl, openssl, `libpq` and the postgresql server tools. if `pg_config --bindir` cannot find `initdb` and `pg_ctl`, set `PG_BINDIR` to their directory.
+
+the [database script](../../scripts/test-disposable-postgres.sh) creates a temporary cluster with a random password and a local port. it overrides the test database url and removes the cluster when it finishes. you do not need an app database.
 
 ```sh
 SK_TEST_DRAIN=200 bash scripts/test-reliability.sh build/reliability full
 ```
 
-This runs the runtime and parser checks, verifies Objective-C test discovery, runs every Objective-C suite including database cases and repeats the live application, HTTP security and WebSocket tests per transport. It adds transport smoke checks, WebSocket conformance and the quick workloads. Linux also cycles two workers through ten rolling restarts under traffic. The default drain test uses 16 clients. The full command excludes the long load profiles and sanitizers.
+the full run checks the runtime, parser and list of objective-c tests. it runs every objective-c suite, including the database tests. it repeats the app, http security and websocket tests on each transport. it also runs the quick checks and tests the transport and websocket protocol.
 
-For a separate 200-client check on Linux, run the following commands in Bash. Each client completes 40 requests. The rate is a target across all clients for each transport.
+on linux, the test replaces two workers ten times while requests are in progress. the shutdown test normally uses 16 clients. the command above uses 200. run the longer traffic tests and sanitizers separately.
+
+to check 200 clients on linux outside the shutdown test, run this block in bash. each client sends 40 requests. the target of 500 requests per second applies to all clients together on each transport.
 
 ```bash
 set -e
@@ -46,43 +52,53 @@ for mode in epoll dispatch; do
 done
 ```
 
-## Sanitizers
+## sanitizers
 
-Use separate build directories. Run the address checks on Linux and the thread checks on macOS.
+use separate build directories. run the first command on linux and the second on macos.
 
 ```sh
 bash scripts/test-reliability-sanitizers.sh build/asan address
 bash scripts/test-reliability-sanitizers.sh build/tsan thread
 ```
 
-AddressSanitizer and UndefinedBehaviorSanitizer cover selected unit suites, C transport tests and live workloads. A second Linux pass runs LeakSanitizer on the HTTP and WebSocket fixtures in fresh processes. The [one suppression](../../Tests/Reliability/lsan.supp) matches a libobjc2 class iterator seen during GNUstep bundle initialization. Inspect unsuppressed reports again when changing runtimes. ThreadSanitizer covers the full non-PostgreSQL CTest suite.
+the linux run checks memory access and undefined behavior in selected unit tests, c transport tests and network tests. a second pass checks for leaks in fresh http and websocket processes.
 
-The [reliability workflow](../../.github/workflows/reliability.yml) is configured for manual runs and a daily 03:23 UTC schedule. It runs the sanitizer checks and one hour of mixed traffic on each Linux transport. JSONL measurements are retained for 14 days. Run the eight-hour profile separately.
+the [only suppression](../../Tests/Reliability/lsan.supp) covers a `libobjc2` class iterator seen when gnustep loads a bundle. check the report without the suppression when the runtime changes.
 
-## Sustained traffic
+the macos thread sanitizer checks all ctest suites except postgresql.
 
-Each profile keeps a server process alive for its entire run. A mismatch, missing response, unexpected connection close, timeout or abnormal exit fails the run. The mixed cycle includes an intentional 401, private and anonymous snapshots, login, session replay, anonymous access, streaming upload, a queued job, a static file and a handler that calls its completion twice.
+the [github workflow](../../.github/workflows/reliability.yml) runs daily at 03:23 utc. you can also start it by hand. it runs the sanitizer checks and one hour of mixed traffic per linux transport. github keeps the jsonl files for 14 days. run the eight-hour test separately.
 
-| Profile | Duration | Traffic |
+## sustained traffic
+
+each profile uses the same server process from start to finish. a wrong or missing response, an unexpected disconnect, a timeout or an abnormal exit fails the run.
+
+a mixed cycle starts with a private request and a guest request. it then checks a deliberate `401`, login, session reuse and anonymous access. the last four requests test a streaming upload, a queued job, a static file and a handler that calls its completion twice.
+
+| profile | duration | requests |
 |---|---:|---|
-| `quick` | 40 requests per client | Mixed cycle |
-| `jobs` | 2 min | Every HTTP request submits a background job. Verify the response contains only that job’s identifier. |
-| `steady` | 30 min | Alternating private and guest snapshots on reused sockets |
-| `mixed` | 60 min | Mixed cycle on reused sockets |
-| `burst` | 30 min | Five seconds of mixed requests, then five seconds idle with clients closed |
-| `churn` | 30 min | A fresh connection for every snapshot |
-| `endurance` | 8 h | Steady, mixed, burst and churn in order, then another 5 h 30 min of mixed traffic |
+| `quick` | 40 requests per client | four mixed cycles |
+| `jobs` | 2 min | each request queues one job. its response must contain only that job’s id. |
+| `steady` | 30 min | alternate private and guest requests on the same socket |
+| `mixed` | 60 min | repeat the mixed cycle on reused sockets |
+| `burst` | 30 min | send mixed requests for five seconds, then close the sockets and wait five seconds |
+| `churn` | 30 min | open a new connection for each private or guest request |
+| `endurance` | 8 h | run steady, mixed, burst and churn in order, then repeat mixed for 5 h 30 min |
 
-For one profile, use `bash scripts/test-reliability.sh build/reliability mixed`. This runs transports sequentially. The default target is 110 requests/s per active transport across 12 clients. Override with `SK_TEST_RATE` and `SK_TEST_CLIENTS`. A rate of zero removes pacing. Use a dedicated test host for unpaced runs.
+`bash scripts/test-reliability.sh build/reliability mixed` runs one transport at a time. the default target is 110 requests per second across 12 clients. set `SK_TEST_RATE` and `SK_TEST_CLIENTS` to change these values. a rate of zero removes the limit. use a dedicated machine for that test.
 
-To investigate job-related memory growth separately, run the following on a Linux test host. Compare samples after warmup, then check the recovery record. Repeat with `dispatch` for the other transport.
+### background jobs
+
+run this on a linux test host to measure memory use while handling jobs. compare the samples after warm-up with the final recovery reading. repeat with `dispatch` to check the other transport.
 
 ```sh
 python3 -B Tests/Reliability/soak.py build/reliability/reliability-server epoll \
   --profile jobs --clients 12 --rate 720 --interval 10
 ```
 
-For a paired Linux report, use Bash on a test machine. The two processes run concurrently. If running on a shared host, first isolate the job and set CPU, memory and time limits appropriate for that host. The RSS threshold only checks sampled server memory. It does not cap the job.
+### eight-hour comparison
+
+run this block in bash on a linux test host. it runs both transports at once. on a shared machine, isolate the job and set cpu, memory and time limits first. `--max-rss-mib` checks the server’s memory at each sample. it cannot limit the memory used between samples or by the clients.
 
 ```bash
 set -e
@@ -101,6 +117,12 @@ if (( failed )); then exit 1; fi
 python3 -B Tests/Reliability/report.py "$results" "$results/samples.csv"
 ```
 
-Linux samples server RSS, open descriptors, threads and cumulative user plus system CPU seconds from `/proc` every 30 seconds. After timed tests, the fixture checks a fresh request after seven seconds idle. Descriptors must return to within eight of startup and threads to within 32. Review memory trends as well as absolute thresholds. RSS can include allocator caches and a stable value alone cannot rule out a leak.
+### reading the results
 
-The [report tool](../../Tests/Reliability/report.py) requires both transports, matching client settings, five complete phases, a recovery record and consistent response totals. An abbreviated rehearsal with `--seconds 10` exercises the phase transitions but cannot produce a passing endurance report. Archive the generated CSV with a dated summary, the source revision or build fingerprint, resource limits, failures and any suppressions. Keep raw diagnostic logs private.
+every 30 seconds the test reads `/proc` for resident memory (rss), open file descriptors, threads and total user and system cpu time. after seven seconds idle, it sends a new request. the server can have at most eight more descriptors and 32 more threads than at startup.
+
+check how memory changes over time. rss includes memory the allocator may reuse. a flat reading alone cannot rule out a leak.
+
+the [report script](../../Tests/Reliability/report.py) requires matching client settings, five complete phases on both transports, a recovery record and matching response totals. use `--seconds 10` to check the transitions. that short run cannot pass as an eight-hour test.
+
+save the csv with the date, source revision or build checksum, resource limits, failures and sanitizer suppressions. keep the raw diagnostic logs private.

@@ -1,43 +1,36 @@
-# MCP servers with ServerKit
+# mcp servers with serverkit
 
-Use `serverkit new Tools --modules mcp` to link both MCP libraries.
+run `serverkit new Tools --modules mcp` to create an app with both libraries.
 
-- `MCPKit` is a transport-independent Objective-C MCP server core. It has no
-  dependency on ServerKit.
-- `ServerKitMCP` adapts an `MCPServer` to ServerKit's HTTP routing API.
+- `MCPKit` defines tools and resources and handles mcp messages. it can run without serverkit.
+- `ServerKitMCP` connects an `MCPServer` to the app’s http routes. serverkit handles middleware, request deadlines and connections.
 
-This split keeps protocol and tool code reusable while leaving HTTP lifecycle,
-middleware, deadlines, and deployment with ServerKit.
+## local tools for coding agents
 
-## Local tools for coding agents
+run `serverkit mcp` in a generated project to give an editor access to the sdk docs and migration filenames over standard input and output. this works with any set of modules and runs separately from the app’s http server.
 
-Run `serverkit mcp` from a generated project to serve SDK documentation and
-migration filenames over stdio. See [developer tools](../developer_documentation.md#developer-tools)
-for opt-in project, test and database access. This SDK process runs separately
-from the HTTP adapter and works with every module selection.
+[developer tools](../developer_documentation.md#developer-tools) explains how to allow project access, tests and database queries.
 
-## Application server support matrix
+## application server support matrix
 
-This release intentionally implements a small, interoperable server surface:
+| feature | support |
+|---|---|
+| protocol versions | `2025-06-18` and `2025-03-26` |
+| methods | `initialize`, `ping`, `tools/list`, `tools/call`, `resources/list` and `resources/read` |
+| remote connections | stateless streamable http at `/mcp` |
+| responses | json for requests, `202` for notifications |
+| server-sent events | unavailable. `GET` returns `405`. |
+| standard input and output | local sdk tools only |
+| resources | static utf-8 text with a default limit of 5 MiB |
+| chatgpt app components | mcp apps metadata and `ui://` resources |
+| templates, subscriptions, binary resources and prompts | unavailable |
+| authentication and oauth | handled by the app or a trusted proxy |
 
-| Capability | Support |
-| --- | --- |
-| MCP protocol versions | `2025-06-18`, `2025-03-26` |
-| Server features | Initialize, ping, tools/list, tools/call, resources/list, resources/read |
-| Remote transport | Stateless Streamable HTTP at `/mcp` |
-| HTTP responses | JSON responses; notifications receive `202` |
-| Server-sent events | Not advertised; GET returns `405` |
-| Local stdio transport | Available only for SDK development tools |
-| Resources | Static UTF-8 text resources; 5 MiB default limit |
-| ChatGPT Apps UI resources | Supported through MCP Apps metadata and `ui://` resources |
-| Resource templates, subscriptions, binary resources, prompts | Not included |
-| Authentication/OAuth | Application or trusted proxy responsibility |
+clients that cannot display a component can still call the tool and read its text or structured result.
 
-The same endpoint supports ordinary remote tools and optional interactive UI.
-Clients that do not implement MCP Apps can still call the underlying tools and
-consume their text or structured results.
+## define tools
 
-## Define tools
+this example looks up an order by id. it checks for a signed-in user and returns a sample status. replace the sample result with a query that checks the user’s access to the order.
 
 ```objc
 #import <MCPKit/MCPKit.h>
@@ -45,14 +38,14 @@ consume their text or structured results.
 MCPServer *mcp = [[MCPServer alloc]
     initWithName:@"acme-tools"
          version:@"1.0.0"];
-mcp.title = @"Acme Tools";
-mcp.instructions = @"Use these tools only for the authenticated workspace.";
+mcp.title = @"acme tools";
+mcp.instructions = @"use these tools only for the authenticated workspace.";
 mcp.toolCallTimeout = 15.0;
 
 MCPTool *lookup = [[MCPTool alloc]
     initWithName:@"lookup_order"
-           title:@"Look up order"
-     description:@"Returns one order visible to the authenticated user."
+           title:@"look up order"
+     description:@"returns one order visible to the authenticated user."
      inputSchema:@{
          @"type": @"object",
          @"properties": @{
@@ -78,17 +71,14 @@ MCPTool *lookup = [[MCPTool alloc]
          @"readOnlyHint": @YES,
          @"destructiveHint": @NO,
      }
-         handler:^(NSDictionary *arguments,
-                   MCPRequestContext *context,
-                   MCPToolCompletion completion) {
+         handler:^(NSDictionary *arguments, MCPRequestContext *context, MCPToolCompletion completion) {
              NSString *principal = context.userInfo[@"principal"];
              if (principal.length == 0) {
-                 completion([MCPToolResult errorText:@"Authentication required."], nil);
+                 completion([MCPToolResult errorText:@"authentication required."], nil);
                  return;
              }
 
-             // Query only records authorized for principal and honor
-             // context.deadline in downstream database or HTTP calls.
+             // check access to this order. pass context.deadline to the query.
              completion([MCPToolResult structuredContent:@{
                  @"order_id": arguments[@"order_id"],
                  @"status": @"processing",
@@ -97,38 +87,34 @@ MCPTool *lookup = [[MCPTool alloc]
 
 NSError *registrationError = nil;
 if (![mcp registerTool:lookup error:&registrationError]) {
-    NSLog(@"Could not register MCP tool: %@", registrationError.localizedDescription);
+    NSLog(@"could not register mcp tool: %@", registrationError.localizedDescription);
     return 1;
 }
 ```
 
-Tools are listed in deterministic name order. Duplicate names are rejected.
-Input and structured output are checked against a fail-closed JSON Schema
-dialect: `type`, `enum`, `const`, `required`, `properties`,
-`additionalProperties`, `items`, string/array/object bounds, `pattern`, numeric
-bounds, `allOf`, `anyOf`, `oneOf`, and `not`. Common annotation keywords are
-accepted. Unsupported validation keywords and malformed schemas are rejected
-when the tool is constructed instead of being silently ignored. Tool handlers
-must still enforce authorization and application-specific business rules.
+the server lists tools in name order and rejects duplicate names. it checks input and structured output against the tool’s json schema. the schema can use the following rules.
 
-Client-supplied operation `_meta`, such as locale or coarse location hints, is
-available as `context.requestMetadata`. Treat every value as untrusted and
-optional. It must never select an authenticated principal, tenant, permission,
-or authorization outcome.
+- `type`, `enum`, `const` and `required`
+- `properties`, `additionalProperties` and `items`
+- size limits for strings, arrays and objects, numeric limits and `pattern`
+- `allOf`, `anyOf`, `oneOf` and `not`
 
-## Add a ChatGPT Apps component
+common annotations are allowed. the server rejects a malformed schema or an unsupported validation rule when it creates the tool. the handler still has to check permissions and apply the app’s rules.
 
-Register the built component HTML as a versioned MCP resource. Link only the
-rendering tools to that URI through standard MCP Apps metadata:
+`context.requestMetadata` contains the client’s `_meta` values, such as language or approximate location. any value can be missing or false. never use this data to choose a user, tenant or permission.
+
+## add a chatgpt apps component
+
+register the component’s html under a versioned `ui://` address. link it only to the tools that display the component.
 
 ```objc
 static NSString * const OrdersUI = @"ui://orders/v1.html";
 
 MCPResource *ordersResource = [[MCPResource alloc]
     initWithName:@"orders-ui"
-           title:@"Orders"
+           title:@"orders"
              URI:OrdersUI
-     description:@"Interactive order results."
+     description:@"interactive order results."
         MIMEType:MCPAppResourceMIMEType
             text:componentHTML
      annotations:nil
@@ -142,14 +128,14 @@ MCPResource *ordersResource = [[MCPResource alloc]
              @"resourceDomains": @[],
          },
      },
-     @"openai/widgetDescription": @"Displays the selected orders.",
+     @"openai/widgetDescription": @"displays the selected orders.",
  }];
 [mcp registerResource:ordersResource error:NULL];
 
 MCPTool *renderOrders = [[MCPTool alloc]
     initWithName:@"render_orders"
-           title:@"Render orders"
-     description:@"Displays authorized orders."
+           title:@"render orders"
+     description:@"displays authorized orders."
      inputSchema:@{ @"type": @"object", @"additionalProperties": @NO }
     outputSchema:@{
         @"type": @"object",
@@ -166,15 +152,14 @@ MCPTool *renderOrders = [[MCPTool alloc]
                 @"resourceUri": OrdersUI,
                 @"visibility": @[@"model", @"app"],
             },
-            // Optional ChatGPT compatibility alias.
+            // optional aliases for chatgpt.
             @"openai/outputTemplate": OrdersUI,
             @"openai/widgetAccessible": @YES,
         }
-         handler:^(NSDictionary *arguments, MCPRequestContext *context,
-                   MCPToolCompletion completion) {
+         handler:^(NSDictionary *arguments, MCPRequestContext *context, MCPToolCompletion completion) {
              MCPToolResult *result = [[MCPToolResult alloc]
                  initWithContent:@[@{
-                     @"type": @"text", @"text": @"Displaying one order."
+                     @"type": @"text", @"text": @"displaying one order."
                  }]
                  structuredContent:@{ @"order_ids": @[@"order-1"] }
                  metadata:@{ @"private_by_id": authorizedComponentData }
@@ -184,25 +169,18 @@ MCPTool *renderOrders = [[MCPTool alloc]
 [mcp registerTool:renderOrders error:NULL];
 ```
 
-`tools/list` advertises the component URI, `resources/read` returns the HTML as
-`text/html;profile=mcp-app`, and `tools/call` supplies data. Result `_meta` is
-hidden from the model by supporting hosts but delivered to the component; it is
-not secret from the user or from JavaScript running in that component.
+`tools/list` gives the component address. `resources/read` returns the html as `text/html;profile=mcp-app`. `tools/call` returns the data.
 
-Build the component as a self-contained HTML asset that uses the MCP Apps
-`ui/*` postMessage bridge. ChatGPT compatibility APIs such as `window.openai`
-may be feature-detected for capabilities not covered by the shared bridge.
-Version the `ui://` URI whenever HTML, JavaScript, or CSS changes incompatibly.
+hosts that support mcp apps hide result `_meta` from the model. the user and the component’s javascript can still read it. keep secrets out of it.
 
-Component HTML is executable code. Register only trusted build artifacts; do
-not interpolate tool arguments, database values, access tokens, or per-user
-data into it. Put dynamic data in `structuredContent` or result `_meta` after
-authorization. Declare exact CSP origins in resource content metadata and keep
-`connectDomains`, `resourceDomains`, and `frameDomains` as narrow as possible.
-The metadata declares policy to the host; ServerKit does not sanitize the HTML
-or enforce the iframe CSP itself.
+- build a self-contained html file and use the mcp apps `ui/*` bridge with `postMessage`. check that `window.openai` exists before you use chatgpt-specific features.
+- change the `ui://` version if an html, javascript or css change breaks older clients.
+- register only trusted builds. keep tool arguments, database values, tokens and user data out of executable html. check access before putting data in `structuredContent` or result `_meta`.
+- list only the origins the component needs in `connectDomains`, `resourceDomains` and `frameDomains`. the host enforces the iframe’s content security policy. serverkit passes on the settings without filtering the html.
 
-## Expose the HTTP endpoint
+## expose the http endpoint
+
+the adapter below reads a user id and a tenant id from the session. install authentication middleware before you register the route.
 
 ```objc
 #import <ServerKit/ServerKit.h>
@@ -213,9 +191,8 @@ SKMCPHTTPAdapter *adapter = [[SKMCPHTTPAdapter alloc]
      endpointPath:@"/mcp"];
 
 adapter.contextProvider = ^NSDictionary *(SKRequest *request) {
-    // Read identity from the authenticated request-scoped session. An OAuth
-    // deployment can instead verify request.bearerToken with an app-owned
-    // verifier. Return identifiers, never the token or raw headers.
+    // read the ids from a verified session. for oauth, verify request.bearerToken first.
+    // return only ids. keep the token and headers out of the context.
     NSString *principal = [request.session objectForKey:@"principal"];
     NSString *tenant = [request.session objectForKey:@"tenant"];
     return @{
@@ -227,14 +204,9 @@ adapter.contextProvider = ^NSDictionary *(SKRequest *request) {
 [app registerRoutesFromBuilder:adapter];
 ```
 
-The adapter is stateless and does not issue `Mcp-Session-Id`. A POST must use
-`Content-Type: application/json`, and its `Accept` header must include both
-`application/json` and `text/event-stream`, as required by the Streamable HTTP
-transport. Protocol headers are validated. Responses disable caching and MIME
-sniffing.
+the adapter keeps no session state and does not send `Mcp-Session-Id`. a `POST` request needs `Content-Type: application/json`. its `Accept` header must include both `application/json` and `text/event-stream`. the adapter checks the protocol headers and disables response caching and mime sniffing.
 
-`Origin` is fail-closed when present. Browser clients are rejected by default;
-allow only exact origins that the application genuinely needs:
+by default, the adapter rejects requests that include `Origin`. to allow a browser client, list its exact origins, including any nonstandard ports.
 
 ```objc
 adapter.allowedOrigins = [NSSet setWithArray:@[
@@ -243,84 +215,47 @@ adapter.allowedOrigins = [NSSet setWithArray:@[
 ]];
 ```
 
-Do not add speculative ChatGPT or Claude domains. Normal remote MCP service
-connections commonly omit `Origin` and remain accepted. Configure an origin
-only after observing a documented client requirement.
+requests without `Origin` can still connect. many remote clients omit it. add a domain only when a client requires it.
 
-## Authentication and authorization
+## authentication and authorization
 
-Put global authentication middleware in front of `/mcp`, or authenticate at a
-trusted reverse proxy and pass a verified identity to ServerKit. The adapter does not
-turn bearer tokens into application identity and deliberately does not copy
-authorization headers into `MCPRequestContext`.
+authenticate requests to `/mcp` in global middleware or at a trusted reverse proxy. if you use a proxy, pass the verified user id to the app. the adapter neither verifies bearer tokens nor copies authorization headers into `MCPRequestContext`.
 
-Every tool must authorize the concrete object and action again. A successful
-connection to `/mcp` is not authorization to read every tenant or perform every
-mutation. Use opaque principal and tenant identifiers in `userInfo`, enforce
-least-privileged database/API credentials, and apply request deadlines to all
-downstream work.
+use opaque user and tenant ids in `userInfo`. each tool must check that the user can perform the requested action on the specific record. give database and service accounts only the permissions they need. pass the request deadline to database and http calls.
 
-For tools with side effects:
+for tools that change data or affect other systems, follow these rules.
 
-- Describe the effect precisely; do not disguise mutations as reads.
-- Set accurate `readOnlyHint`, `destructiveHint`, and `idempotentHint`
-  annotations. Treat annotations as client hints, not enforcement.
-- Require an application-level confirmation or idempotency key for costly,
-  destructive, financial, or externally visible actions.
-- Bind confirmation state to the authenticated principal, tenant, exact action,
-  and short expiration. Never trust model-generated confirmation text alone.
-- Keep tool output free of credentials, internal exception details, and data
-  the caller is not authorized to see.
+- describe what the tool changes. set `readOnlyHint`, `destructiveHint` and `idempotentHint` accurately. clients may use these hints, but the app must enforce the rules.
+- require confirmation in the app or an idempotency key for actions that cost money, delete data, move funds or affect other users.
+- tie each confirmation to the signed-in user, tenant and exact action. set a short expiry. never accept text from the model alone as proof of consent.
+- keep credentials, internal errors and records the user cannot access out of tool results.
 
-## Production checklist
+## production checklist
 
-- Terminate HTTPS at a maintained reverse proxy; never publish plain HTTP.
-- Keep ServerKit on loopback or a protected Unix socket.
-- Set ServerKit `allowedHosts` to the public MCP hostname.
-- Enforce authentication, per-principal authorization, rate limits, request
-  body limits, and concurrency limits before expensive tool work.
-- Keep `allowedOrigins` empty unless a browser origin is explicitly required.
-- Use strict schemas with bounded strings/arrays and
-  `additionalProperties: @NO`.
-- Keep tool handlers bounded, asynchronous when waiting on I/O, and respectful
-  of `context.deadline`.
-- Register only trusted, versioned component builds and declare exact component
-  CSP domains. Never construct executable HTML from untrusted values.
-- Do not log authorization headers, cookies, tool secrets, or sensitive
-  arguments/results.
-- Run tools under least-privileged database and service accounts.
-- Audit tool name, principal, tenant, outcome, latency, and a safe request ID;
-  exclude secret payloads.
-- Test prompt-injection and cross-tenant cases as authorization attacks, not
-  only as model-quality issues.
+- serve https through a maintained reverse proxy. keep serverkit on loopback or a protected unix socket.
+- set `allowedHosts` to the public mcp hostname. leave `allowedOrigins` empty unless a browser needs access.
+- check the user’s identity and permissions before starting work. limit request size, request rate and concurrent calls.
+- limit string and array sizes in schemas. use `additionalProperties: @NO` to reject unknown fields.
+- use asynchronous calls for i/o and stop work at `context.deadline`.
+- use trusted, versioned components with exact allowed origins. keep untrusted values out of executable html.
+- restrict database and service accounts to the access each tool needs.
+- log the tool name, user id, tenant, outcome, elapsed time and a safe request id. omit authorization headers, cookies, secrets and sensitive arguments or results.
+- test whether a prompt can cause an unauthorized action or expose another tenant’s data. check what the server allows even when the model accepts the prompt.
 
-## Test with MCP Inspector
+## test with mcp inspector
 
-After starting the app locally, point MCP Inspector at:
+if the app listens on port `8080`, use this address in mcp inspector.
 
 ```text
 http://127.0.0.1:8080/mcp
 ```
 
-Use Streamable HTTP and provide any authentication your middleware requires.
-The endpoint deliberately returns `405` for GET because this release does not
-offer an SSE stream.
+select streamable http and supply the credentials your middleware requires. a `GET` returns `405` because the server has no event stream.
 
-## Connect clients
+## connect clients
 
-For ChatGPT, expose the endpoint through HTTPS, enable developer mode, create a
-connector/app that points to `https://your-host.example/mcp`, and verify each
-tool in preview before publishing it. Follow the current official instructions:
+for chatgpt, enable developer mode and create an app that points to `https://your-host.example/mcp`. test each tool in preview before you publish. see the [quick start](https://developers.openai.com/plugins/build/app-quickstart), [component guide](https://developers.openai.com/plugins/build/chatgpt-ui) and [reference](https://developers.openai.com/plugins/reference).
 
-- [OpenAI MCP server and UI quickstart](https://developers.openai.com/plugins/build/app-quickstart)
-- [OpenAI UI guide](https://developers.openai.com/plugins/build/chatgpt-ui)
-- [OpenAI plugin reference](https://developers.openai.com/plugins/reference)
+for claude, add the same https address as a remote mcp server. set up authentication as described in the [connector guide](https://platform.claude.com/docs/en/agents-and-tools/mcp-connector).
 
-For Claude, add the same HTTPS Streamable HTTP URL as a remote MCP server and
-configure the matching authentication policy. Follow Anthropic's current
-[MCP connector documentation](https://platform.claude.com/docs/en/agents-and-tools/mcp-connector).
-
-The MCP transport specification and security guidance are maintained at
-[modelcontextprotocol.io](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports).
-Re-qualify supported clients before changing protocol versions or transport
-behavior; do not assume a newer specification is wire-compatible.
+check the [mcp transport specification](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports) and retest supported clients before changing protocol versions or how messages travel.

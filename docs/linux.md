@@ -1,18 +1,18 @@
-# Building ServerKit on Linux
+# building serverkit on linux
 
-For application development on Ubuntu 24.04 AMD64 or ARM64, [install ServerKit with APT](../README.md#install-on-ubuntu). The CLI is in `/usr/bin`. The SDK and its private runtime are in `/opt/serverkit`. Use `apt-cache policy serverkit` to check the installed and available versions.
+if you want to build an app on ubuntu 24.04, [install serverkit with apt](../README.md#install-on-ubuntu). packages are available for amd64 and arm64. apt puts the command line tool in `/usr/bin` and the sdk and its runtime in `/opt/serverkit`. run `apt-cache policy serverkit` to check which versions are installed and available.
 
-The instructions below reproduce the CI environment for building ServerKit from source.
+the steps below build serverkit itself with the same tools the linux tests use.
 
-## Build and test
+## build and test
 
-Run from the root of this repository. Docker builds the toolchain separately from the source checkout. The example uses an isolated disposable PostgreSQL 16 database on a Docker network. The database job creates and drops fixtures and terminates test connections. Do not supply application credentials or point it at an existing application database.
+run this command from the repository root to build the docker image.
 
 ```sh
 docker build -f toolchain/Dockerfile -t serverkit-toolchain .
 ```
 
-To test just the compiler, runtime and offline suites, run the following command.
+to check the compiler and runtime and run the offline tests, use this command.
 
 ```sh
 docker run --rm -v "$PWD:/src:ro" serverkit-toolchain bash -ec '
@@ -24,7 +24,9 @@ docker run --rm -v "$PWD:/src:ro" serverkit-toolchain bash -ec '
 '
 ```
 
-For the full Linux job, run this block in Bash on a host with Docker. The test container shares the database container’s loopback interface. No ports are published.
+the full test run needs a temporary postgresql 16 database. **use a separate test database.** the tests create and drop tables and close connections. keep your app’s database and credentials out of this test.
+
+run this block in bash. the containers share a loopback interface. docker does not expose any ports on the host.
 
 ```bash
 (
@@ -42,11 +44,19 @@ For the full Linux job, run this block in Bash on a host with Docker. The test c
 )
 ```
 
-The integration job fails on a missing URL or skipped database case. The test driver also builds a generated app from a relocated archive, runs its tests, starts two workers, exercises SIGHUP replacement, checks graceful shutdown and verifies a deliberately failing test is reported. Set `SERVERKIT_RESTART_CYCLES=100` in the container for the longer worker test.
+the full run fails if the database url is missing or a database test skips. it also checks that the sdk still works after you move it. the test creates an app, builds it, runs its tests and checks that a deliberate failure shows up.
 
-## Build an application
+the worker test starts two workers, replaces them with `SIGHUP` and checks that they shut down cleanly. set `SERVERKIT_RESTART_CYCLES=100` in the test container for a longer run.
 
-Inside the toolchain image, keep the source mounted read-only and work in a writable directory. Use the same architecture and runtime for the SDK and its consumer.
+## build an application
+
+start a shell in the image from the repository root.
+
+```sh
+docker run --rm -it -v "$PWD:/src:ro" serverkit-toolchain bash
+```
+
+run the following commands inside the container. the source in `/src` is read-only, so the build and example app go in `/tmp`. use the same architecture and runtime for the app and sdk.
 
 ```sh
 cmake -S /src -B /tmp/sk -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -61,18 +71,42 @@ serverkit build
 SERVERKIT_PORT=3000 serverkit run
 ```
 
-The installed SDK supplies static archives. Omit `--modules` for a core app
-or select a comma-separated subset of `postgres,mcp,viewkit`. The CLI records
-the selection in `modules.cmake`. From the project root, run `serverkit modules`
-to list it, `serverkit add postgres viewkit` to add libraries or
-`serverkit remove viewkit` to remove one. These commands refresh the module
-selection in an existing build. GNUstep and other system dependencies are still required.
+the example listens on loopback. try `GET /` or `GET /hello/:name`. send a json object to `POST /echo`.
 
-The loopback routes are `GET /`, `GET /hello/:name` and `POST /echo` with a JSON object. The CLI reads the process environment directly. It does not source dotfiles. `serverkit db:migrate` explicitly invokes SQL migrations under `Database/Migrations` using `SERVERKIT_DATABASE_URL`. No migration is run on startup. New targets use `find_package(ServerKit CONFIG REQUIRED)` and link `ServerKit::ServerKit`. For an existing project, set `ServerKit_DIR` to the installed `lib/cmake/ServerKit` directory.
+### modules
 
-Run `bash scripts/package-cmake-sdk.sh /tmp/sk` from the source root to create the SDK and SHA-256 sidecar in `/tmp/sk/packages`. Verify the checksum against a trusted copy before expanding an archive. The SDK contains headers, static archives, CMake targets, test support, templates and documentation. It depends on the toolchain's system libraries. The archive is not a standalone runtime. Rebuild a consumer after relocating the SDK.
+omit `--modules` for a basic app. for more than one module, use a comma-separated list such as `postgres,mcp,viewkit`. the cli saves your choices in `modules.cmake`.
 
-## Runtime differences
+| command | result |
+|---|---|
+| `serverkit modules` | lists the modules in the project |
+| `serverkit add postgres viewkit` | adds both modules |
+| `serverkit remove viewkit` | removes viewkit |
 
-- The synchronous connection, asynchronous connection and durable job store look for libpq through their existing overrides before trying `libpq.so.5` and `libpq.so`.
-- The sample systemd unit is installed under `share/serverkit`. It assumes a dedicated serverkit account, an app built at `/srv/serverkit/current/build/app`, and a protected `/etc/serverkit/app.env`. Set `SERVERKIT_ALLOWED_HOST` to the public hostname, `SERVERKIT_PORT` to the upstream loopback port and `SERVERKIT_WORKERS` to the desired process count. Terminate TLS at the reverse proxy. Check the bind address, host filtering and forwarded headers before routing traffic.
+run these commands from the app directory. adding or removing a module also updates an existing build.
+
+### database
+
+the cli reads environment variables from the process that started it. it does not load shell profiles or `.env` files. set `SERVERKIT_DATABASE_URL` and run `serverkit db:migrate` to apply the sql files in `Database/Migrations`. starting the app leaves migrations alone.
+
+the synchronous and asynchronous postgresql clients and the durable job store check the configured library path first. they then try `libpq.so.5` and `libpq.so`.
+
+## package the sdk
+
+from the source root, run `bash scripts/package-cmake-sdk.sh /tmp/sk`. it writes the archive and a sha-256 checksum to `/tmp/sk/packages`. check the archive against a trusted checksum before you unpack it.
+
+the sdk includes headers, static libraries, cmake targets, test tools, templates and docs. the app still needs gnustep and the other system libraries from the build image. rebuild the app if you move the sdk.
+
+new apps specify the exact sdk version in `find_package` and link `ServerKit::ServerKit`. for an existing app, set `ServerKit_DIR` to the installed `lib/cmake/ServerKit` directory.
+
+## runtime differences
+
+the example systemd service in `share/serverkit` uses a dedicated `serverkit` account. it expects the app at `/srv/serverkit/current/build/app` and reads settings from `/etc/serverkit/app.env`. restrict access to that file.
+
+| variable | value |
+|---|---|
+| `SERVERKIT_ALLOWED_HOST` | public hostname |
+| `SERVERKIT_PORT` | local port the reverse proxy connects to |
+| `SERVERKIT_WORKERS` | number of worker processes |
+
+handle tls at the reverse proxy. check the listening address, allowed hosts and forwarded headers before you send traffic to the app.
