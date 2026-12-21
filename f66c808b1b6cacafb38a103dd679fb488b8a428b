@@ -6,3 +6,8 @@ https://github.com/baanmagnificatapps/serverkit/actions/runs/50853328728
 
 v0.7.1 failure (Linux success, macOS failure)
 https://github.com/baanmagnificatapps/serverkit/actions/runs/50854805476
+
+v0.7.1 success (Linux success, macOS success)
+https://github.com/baanmagnificatapps/serverkit/actions/runs/50855796207
+4afc8257d15ee455466de53c09dc6d9ead36f4cf15933e49d4fe2405ecedffb5  serverkit-0.7.1-Linux-x86_64.tar.gz
+a945c595c6d3dadba7664559eb43b4da8a0f3feacb2d28bbd77a6501069bf088  serverkit-0.7.1-macOS-XCFrameworks.zip
