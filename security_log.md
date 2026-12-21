@@ -14,11 +14,59 @@ and the date, so readers can see at a glance who or what did the work.
 
 | | |
 | --- | --- |
-| Last audit | 2026-12-18 ([SK-AUDIT-2026-12-18-01](SECURITY_AUDIT_REPORT.md)) |
+| Last audit | 2026-12-21 ([SK-AUDIT-2026-12-21-01](SECURITY_AUDIT_REPORT_2026-12-21.md)) |
 | Open Critical / High findings | None |
-| Fixed since last audit | F-01 (yyjson upgrade, now with an SPDX inventory), F-02 (ViewKit HTML context scanner) |
-| Still open from last audit | F-03 `connectionTimeout` scope (Low), F-04 `llhttp` update (Low), F-05 security policy and private reporting channel (Informational), hardening items H-01 to H-04 |
+| Fixed findings | F-01 (yyjson 0.13.0 with SPDX inventory), F-02 (ViewKit HTML context scanner); both were verified again in the 2026-12-21 audit |
+| Open findings | F-03 `connectionTimeout` scope (Low), F-04 `llhttp` update (Low), F-05 security policy and private reporting channel (Informational) |
+| Open hardening | H-01 (MCP `uniqueItems`), H-02 (CI/fuzzing/dependency monitoring), H-04 (browser security headers), H-05 (outbound client destination policy, new) |
+| Addressed hardening | H-03 (application-security responsibilities documented) |
 | Reporting a vulnerability | No private reporting channel is defined yet (see F-05) |
+
+---
+
+## 2026-12-21 · Audit: Linux epoll and full-stack follow-up (SK-AUDIT-2026-12-21-01)
+
+**Model:** DeepSeek Flash (`deepseek-flash`) · **Reasoning:** max · **Date:** 2026-12-21
+
+A second AI security audit covered the new Linux epoll transport, the parser
+and routing optimizations, the outbound HTTP client, the new developer tools,
+and the whole HTTP/WebSocket/application/PostgreSQL test stack. All runtime
+testing ran on the Hetzner Ubuntu VM with a user-provisioned Swift/GNUstep
+toolchain and a loopback PostgreSQL 16 cluster.
+
+No new Critical, High, Medium or Low finding was found. The epoll transport
+was confirmed active at runtime and passed 46/46 tests in the default build,
+46/46 with epoll forced for every test, and 46/46 under ASan/UBSan; the
+strict PostgreSQL suites passed 4/4 with no skips. The three sanitized
+libFuzzer targets completed 5,560,564 executions without findings. An
+independent epoll fixture passed 48/48 live checks and 4,914/4,914
+concurrent stress checks under ASan/UBSan with no descriptor leak (16 -> 16
+descriptors), and a two-worker epoll application completed three SIGHUP
+rolling-replacement cycles before a clean shutdown. WebSocket conformance
+passed 105/105 cases under epoll. Clang static analysis of the changed source
+files and ThreadSanitizer on the pure-C epoll core produced no findings.
+
+F-01 and F-02 were verified fixed. F-03 remains open and was reproduced on
+Linux/epoll: with `connectionTimeout=0.5` and `requestBodyTimeout=2.0`, a
+slow header timed out at 0.503 s but a slow body at 2.003 s. F-04 (llhttp
+9.4.3) and F-05 (missing security policy/private reporting channel) remain
+open. H-03 is addressed in `developer_documentation.md`; H-01, H-02 and H-04
+remain open, and H-05 records the new outbound client's SSRF/usage caveat.
+
+| Detail | Value |
+| --- | --- |
+| Type | Security audit |
+| Date | 2026-12-21 (testing window 11:06–11:52, UTC+07:00) |
+| Report | [SECURITY_AUDIT_REPORT_2026-12-21.md](SECURITY_AUDIT_REPORT_2026-12-21.md) (ID SK-AUDIT-2026-12-21-01, final) |
+| Performed by | DeepSeek Harness autonomous security agent (AI) |
+| LLM | DeepSeek Flash (`deepseek-flash`) |
+| LLM provider | `deepseek-official` |
+| Reasoning effort | `max` |
+| Human reviewer | None |
+| Revision audited | `5c57095` (project version 0.6.0; plus uncommitted release/APT work) |
+| Scope | ServerKitCore, ServerKitHTTP, ServerKit, DatabaseKit, PostgresKit, ViewKit, MCPKit, ServerKitMCP, developer tools, install/release configuration, dependency provenance |
+| Findings | 0 new; F-01/F-02 verified fixed; F-03/F-04/F-05 open; H-01/H-02/H-04 open; H-03 documented; H-05 new hardening observation |
+| Not addressed | Custom 23-check SQL-injection harness not repeated (no SQL-generation changes; 4/4 strict PostgreSQL suites passed); optional Autobahn suite and APT publication not executed; full generated-app SDK packaging suite not run end-to-end; no >4 GiB yyjson proof; no full Objective-C ThreadSanitizer build |
 
 ---
 
