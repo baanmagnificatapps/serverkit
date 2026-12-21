@@ -52,7 +52,10 @@ typedef void (^SKWebSocketCloseBlock)(NSUInteger code, NSString * _Nullable reas
     return self;
 }
 
-- (void)sendText:(NSString *)text completion:(SKWebSocketSendCompletion)completion {
+// Avoid an implicit generic retain of stack blocks on libobjc2. Always
+// take a strong, typed copy before touching socket state or queueing work.
+- (void)sendText:(NSString *)text completion:(SKWebSocketSendCompletion __unsafe_unretained)callback {
+    SKWebSocketSendCompletion completion = callback;
     NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
     if (data == nil) {
         if (completion) completion(SKWebSocketSendResultInvalidMessage);
@@ -61,13 +64,15 @@ typedef void (^SKWebSocketCloseBlock)(NSUInteger code, NSString * _Nullable reas
     [self enqueueType:SKWebSocketMessageTypeText data:data completion:completion];
 }
 
-- (void)sendData:(NSData *)data completion:(SKWebSocketSendCompletion)completion {
+- (void)sendData:(NSData *)data completion:(SKWebSocketSendCompletion __unsafe_unretained)callback {
+    SKWebSocketSendCompletion completion = callback;
     [self enqueueType:SKWebSocketMessageTypeBinary data:[data copy] completion:completion];
 }
 
 - (void)enqueueType:(SKWebSocketMessageType)type
                data:(NSData *)data
-         completion:(SKWebSocketSendCompletion)completion {
+         completion:(SKWebSocketSendCompletion __unsafe_unretained)callback {
+    SKWebSocketSendCompletion completion = callback;
     if (!self.isOpen || self.enqueueBlock == nil) {
         if (completion) completion(SKWebSocketSendResultClosed);
         return;

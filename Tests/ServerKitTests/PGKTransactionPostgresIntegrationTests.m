@@ -215,6 +215,36 @@
     [pool disconnectAll];
 }
 
+- (void)testFailedTenantTransactionReturnsCleanConnectionToNextBorrower {
+    PGKConnectionPool *pool = [self poolWithMaximumConnections:1];
+    @try {
+        for (NSString *tenant in @[@"alpha", @"beta", @"gamma"]) {
+            DBKTransactionOptions *options = [DBKTransactionOptions defaultOptions];
+            options.localSettings = @{@"app.tenant": tenant};
+            NSError *error = nil;
+            __block NSString *inside = nil;
+            BOOL committed = [pool performTransactionWithOptions:options deadline:self.deadline
+                block:^BOOL(id<DBKTransaction> tx, NSError **blockError) {
+                    DBKResult *row = [tx execute:@"SELECT current_setting('app.tenant') AS owner"
+                                        parameters:@[] error:blockError];
+                    inside = [row.rows.firstObject stringForColumn:@"owner"];
+                    if (![self insertID:1 using:tx error:blockError]) return NO;
+                    return [self insertID:1 using:tx error:blockError];
+                } error:&error];
+            XCTAssertFalse(committed);
+            XCTAssertEqualObjects(PGKErrorSQLState(error), @"23505");
+            XCTAssertEqualObjects(inside, tenant);
+            DBKResult *next = [pool execute:@"SELECT current_setting('app.tenant', true) AS owner"
+                                parameters:@[] error:NULL];
+            XCTAssertEqual(next.rows.count, 1u);
+            XCTAssertEqual([next.rows.firstObject stringForColumn:@"owner"].length, 0u);
+            XCTAssertEqual(self.rowIDs.count, 0u);
+        }
+    } @finally {
+        [pool disconnectAll];
+    }
+}
+
 - (void)testInvalidSettingNamesAreRejectedBeforeAnySQL {
     PGKConnectionPool *pool =
         [[PGKConnectionPool alloc] initWithConnectionString:@"postgres:///pgk_never_connected"

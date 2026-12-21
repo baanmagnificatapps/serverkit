@@ -156,9 +156,10 @@ static NSDictionary<NSString *, id> * _Nullable SKSessionDecode(NSString *encode
     BOOL invalidCookie = hadCookie && values == nil;
     SKSession *session = [[SKSession alloc] initWithValues:values ?: @{}];
     [request sk_attachSession:session];
-    next(request, ^(SKResponse *response) {
+    void (^finish)(SKResponse *) = ^(SKResponse *response) {
         completion([self response:response forSession:session invalidCookie:invalidCookie]);
-    });
+    };
+    next(request, finish);
 }
 
 - (SKResponse *)response:(SKResponse *)response

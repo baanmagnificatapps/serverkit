@@ -47,11 +47,14 @@
     return count;
 }
 
-- (BOOL)enqueue:(SKJobBlock)job {
-    return [self enqueue:job maxRetryAttempts:self.defaultMaxRetryAttempts];
+// Borrow only until the immediate typed copy. ARC's implicit parameter
+// retain can otherwise leak a copy of a caller's stack block on libobjc2.
+- (BOOL)enqueue:(SKJobBlock __unsafe_unretained)job {
+    SKJobBlock ownedJob = job;
+    return [self enqueue:ownedJob maxRetryAttempts:self.defaultMaxRetryAttempts];
 }
 
-- (BOOL)enqueue:(SKJobBlock)job maxRetryAttempts:(NSUInteger)maxRetryAttempts {
+- (BOOL)enqueue:(SKJobBlock __unsafe_unretained)job maxRetryAttempts:(NSUInteger)maxRetryAttempts {
     if (job == nil) {
         [NSException raise:NSInvalidArgumentException format:@"Job block cannot be nil."];
     }

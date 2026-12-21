@@ -456,6 +456,13 @@ didReceiveWebSocketUpgrade:(SKHTTPRequest *)request
     XCTAssertEqual(opcode, 0x2);
     XCTAssertEqual(payload.length, (NSUInteger)4096);
 
+    // The client can read the echo before the server returns from send().
+    // A later pong on the same serial connection fences that write and its
+    // accounting, without giving the connection a chance to close first.
+    [self send:[self frameWithOpcode:0x9 payload:NSData.data fin:YES masked:YES] to:socketFD];
+    XCTAssertTrue([self readFrameFromSocket:socketFD opcode:&opcode fin:NULL payload:&payload]);
+    XCTAssertEqual(opcode, 0xA);
+
     __block NSDictionary<NSString *, NSNumber *> *statistics = nil;
     dispatch_semaphore_t ready = dispatch_semaphore_create(0);
     [self.server statisticsWithCompletion:^(NSDictionary<NSString *, NSNumber *> *value) {

@@ -1,0 +1,3 @@
+# One 16-byte libobjc2 class iterator from GNUstep NSBundle initialization
+# on Ubuntu 24.04 ARM64. Do not suppress block copies or ServerKit frames.
+leak:class_table_internal_next

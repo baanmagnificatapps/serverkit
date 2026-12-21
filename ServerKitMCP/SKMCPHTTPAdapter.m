@@ -144,7 +144,7 @@ static BOOL SKMCPAccepts(NSString *header, NSString *mediaType) {
     }
 
     SKMCPHTTPAdapter *adapter = self;
-    [application sk_registerToolInspector:^NSArray *{
+    SKToolInspector inspect = ^NSArray *{
         NSMutableArray *tools = [NSMutableArray array];
         for (NSDictionary *tool in adapter.server.toolDefinitions) {
             // Only publish the contract. Exclude application metadata and security configuration.
@@ -155,9 +155,9 @@ static BOOL SKMCPAccepts(NSString *header, NSString *mediaType) {
             [tools addObject:item];
         }
         return tools;
-    }];
-    [application post:self.endpointPath asyncHandler:^(SKRequest *request,
-                                                        SKRouteCompletion completion) {
+    };
+    [application sk_registerToolInspector:inspect];
+    SKAsyncRouteHandler post = ^(SKRequest *request, SKRouteCompletion completion) {
         if (![adapter requestHasAllowedOrigin:request]) {
             completion(SKMCPJSONResponse(SKMCPJSONRPCError(nil, -32600,
                                                            @"Origin not allowed", nil), 403));
@@ -223,11 +223,13 @@ static BOOL SKMCPAccepts(NSString *header, NSString *mediaType) {
             initWithProtocolVersion:protocolVersion
                            userInfo:userInfo
                            deadline:request.deadline];
-        [adapter.server handleMessage:message context:context completion:^(NSDictionary *response) {
+        MCPMessageCompletion finish = ^(NSDictionary *response) {
             completion(response != nil ? SKMCPJSONResponse(response, 200)
                                        : SKMCPEmptyResponse(202, nil));
-        }];
-    }];
+        };
+        [adapter.server handleMessage:message context:context completion:finish];
+    };
+    [application post:self.endpointPath asyncHandler:post];
 
     SKAsyncRouteHandler unsupported = ^(__unused SKRequest *request,
                                         SKRouteCompletion completion) {

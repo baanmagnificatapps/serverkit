@@ -338,6 +338,49 @@
     XCTAssertTrue(app.isRunning);
 }
 
+- (void)testCompletedSessionAndUploadReleaseRequestSnapshotsBeforeShutdown {
+    NSUInteger port = 18080 + arc4random_uniform(1000);
+    SKApplication *app = [SKApplication application];
+    app.logRequests = NO;
+    NSMutableData *key = [NSMutableData dataWithLength:32];
+    arc4random_buf(key.mutableBytes, key.length);
+    SKCookieSessionMiddleware *sessions = [[SKCookieSessionMiddleware alloc] initWithSecret:key];
+    __block __weak SKRequest *uploadRequest;
+    __block __weak SKRequest *sessionRequest;
+    [app get:@"/session" middleware:@[sessions] asyncHandler:^(SKRequest *request, SKRouteCompletion done) {
+        sessionRequest = request;
+        request.session[@"owner"] = @"one";
+        done([SKResponse text:@"ok"]);
+    }];
+    [app post:@"/upload" streamHandler:^(SKRequest *request, SKStreamingRouteAdmissionCompletion admit) {
+        uploadRequest = request;
+        admit(nil, [SKStreamingTestReceiver new], 4096);
+    }];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        [app listenOnPort:port];
+    });
+    [self waitForApplication:app];
+    @try {
+        SKHTTPTestResult *get = [self requestWithMethod:@"GET" port:port path:@"/session" body:nil headers:@{}];
+        XCTAssertEqual(get.statusCode, 200);
+        NSData *body = [@"data" dataUsingEncoding:NSUTF8StringEncoding];
+        SKHTTPTestResult *post = [self requestWithMethod:@"POST" port:port path:@"/upload" body:body
+                                                headers:@{@"Content-Type": @"application/octet-stream"}];
+        XCTAssertEqual(post.statusCode, 201);
+        NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:3];
+        while (deadline.timeIntervalSinceNow > 0) {
+            @autoreleasepool {
+                if (!uploadRequest && !sessionRequest) break;
+            }
+            [NSThread sleepForTimeInterval:.01];
+        }
+        XCTAssertNil(sessionRequest);
+        XCTAssertNil(uploadRequest);
+    } @finally {
+        [app stop];
+    }
+}
+
 - (void)testRetainedRequestFieldsAfterShutdown {
     NSUInteger port = 18080 + arc4random_uniform(1000);
     SKApplication *app = [SKApplication application];

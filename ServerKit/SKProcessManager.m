@@ -390,7 +390,11 @@ static void SKFreeCStringArray(char **strings) {
         __weak typeof(self) weakSelf = self;
         dispatch_source_set_event_handler(_source, ^{ [weakSelf readAvailable]; });
         dispatch_source_set_cancel_handler(_source, ^{ close(descriptor); });
-        dispatch_resume(_source);
+        // An already closed peer can deliver EOF as soon as the source resumes.
+        // Serialize activation with close so it cannot clear _source mid-resume.
+        @synchronized (self) {
+            dispatch_resume(_source);
+        }
     }
     return self;
 }

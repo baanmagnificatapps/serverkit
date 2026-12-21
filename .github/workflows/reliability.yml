@@ -1,0 +1,49 @@
+name: ServerKit reliability
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 3 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: reliability-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 115
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t sk-reliability -f toolchain/Dockerfile .
+      - name: Address, undefined behavior and leak checks
+        run: |
+          docker run --rm --network none -v "$PWD:/src:ro" sk-reliability \
+            bash scripts/test-reliability-sanitizers.sh /tmp/sanitized address
+      - name: One hour of response validation on both Linux transports
+        run: |
+          mkdir results
+          docker run --rm --network none -v "$PWD:/src:ro" -v "$PWD/results:/results" sk-reliability bash -ec '
+            cmake -S . -B /tmp/release -G Ninja -DCMAKE_BUILD_TYPE=Release
+            cmake --build /tmp/release --target reliability-server --parallel 3
+            for transport in epoll dispatch; do
+              python3 -B Tests/Reliability/soak.py /tmp/release/reliability-server "$transport" \
+                --profile mixed --rate 110 --max-rss-mib 155 > /results/"$transport".jsonl &
+              pids+=("$!")
+            done
+            failed=0
+            for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+            exit "$failed"
+          '
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reliability-${{ github.run_id }}
+          path: results/*.jsonl
+          retention-days: 14
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: ThreadSanitizer checks
+        run: bash scripts/test-reliability-sanitizers.sh "$RUNNER_TEMP/tsan" thread

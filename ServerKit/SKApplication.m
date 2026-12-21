@@ -178,7 +178,7 @@ typedef void (^SKStreamingRouteGroupRegistrar)(NSString *method,
     [self.lock unlock];
     __weak typeof(self) weakSelf = self;
     @try {
-        [receiver finishWithCompletion:^(SKResponse *response) {
+        SKUploadFinishCompletion finish = ^(SKResponse *response) {
             typeof(self) self = weakSelf;
             if (!self) return;
             [self.lock lock];
@@ -189,7 +189,8 @@ typedef void (^SKStreamingRouteGroupRegistrar)(NSString *method,
             [self.lock unlock];
             if (pipeline)
                 pipeline(response ?: [SKResponse text:@"Internal Server Error" status:500]);
-        }];
+        };
+        [receiver finishWithCompletion:finish];
     } @catch (NSException *exception) {
         (void)exception;
         [self.lock lock];
@@ -649,6 +650,17 @@ static NSString *SKClientAddress(const SKRequestOrigin *origin, NSDictionary *he
 
 @implementation SKApplication {
     _Atomic unsigned long long _nextRequestID;
+    atomic_bool _running;
+}
+
+// Lifecycle transitions hold lifecycleLock. Readers polling from another
+// thread must also observe the initialized state published at startup.
+- (BOOL)isRunning {
+    return atomic_load_explicit(&_running, memory_order_acquire);
+}
+
+- (void)setRunning:(BOOL)running {
+    atomic_store_explicit(&_running, running, memory_order_release);
 }
 
 + (instancetype)application {
@@ -671,6 +683,7 @@ static NSString *SKClientAddress(const SKRequestOrigin *origin, NSDictionary *he
         _middleware = [NSMutableArray array];
         _httpServerFactory = [[SKDefaultHTTPServerFactory alloc] init];
         atomic_init(&_nextRequestID, 0);
+        atomic_init(&_running, false);
         _lifecycleLock = [[NSObject alloc] init];
         _shutdownHandlers = [NSMutableArray array];
         _webSocketRouter = [[SKRouter alloc] init];
@@ -1972,11 +1985,9 @@ didReceiveRequestHeaders:(SKHTTPRequest *)HTTPRequest
     void (^work)(void) = ^{
         @autoreleasepool {
             @try {
-                [self executeStreamingMiddlewareAtIndex:0 middleware:middleware route:route
-                                                request:request
-                                              admission:^(id<SKUploadReceiver> receiver,
-                                                          unsigned long long maximumBodyBytes,
-                                                          SKRouteCompletion finalCompletion) {
+                void (^admit)(id<SKUploadReceiver>, unsigned long long, SKRouteCompletion) =
+                    ^(id<SKUploadReceiver> receiver, unsigned long long maximumBodyBytes,
+                      SKRouteCompletion finalCompletion) {
                     if (receiver == nil || maximumBodyBytes == 0) {
                         finalCompletion([SKResponse text:@"Invalid upload admission" status:500]);
                         return;
@@ -2002,7 +2013,9 @@ didReceiveRequestHeaders:(SKHTTPRequest *)HTTPRequest
                     }
                     completion(SKHTTPRequestBodyAdmissionStream, acceptedAdapter,
                                effectiveLimit, nil);
-                } completion:pipelineCompletion];
+                };
+                [self executeStreamingMiddlewareAtIndex:0 middleware:middleware route:route
+                                                request:request admission:admit completion:pipelineCompletion];
             } @catch (NSException *exception) {
                 pipelineCompletion([self responseForRequest:request kind:SKErrorKindInternal exception:exception]);
             }
@@ -2176,11 +2189,13 @@ didReceiveWebSocketUpgrade:(SKHTTPRequest *)HTTPRequest
     }
 
     id<SKMiddleware> entry = middleware[index];
-    [entry interceptRequest:request
-                  nextAsync:^(SKRequest *nextRequest, SKRouteCompletion nextCompletion) {
+    // Own escaping callbacks before handing them to middleware or a handler.
+    // On libobjc2 a generic retain of a stack block can lose the heap copy.
+    SKAsyncNext next = ^(SKRequest *nextRequest, SKRouteCompletion nextCompletion) {
         [self executeMiddlewareAtIndex:index + 1 middleware:middleware route:route
                                request:nextRequest completion:nextCompletion];
-    } completion:completion];
+    };
+    [entry interceptRequest:request nextAsync:next completion:completion];
 }
 
 - (void)executeStreamingMiddlewareAtIndex:(NSUInteger)index
@@ -2193,9 +2208,8 @@ didReceiveWebSocketUpgrade:(SKHTTPRequest *)HTTPRequest
     if (index >= middleware.count) {
         NSObject *gate = [[NSObject alloc] init];
         __block BOOL completed = NO;
-        route.streamingHandler(request, ^(SKResponse *rejection,
-                                           id<SKUploadReceiver> receiver,
-                                           unsigned long long maximumBodyBytes) {
+        SKStreamingRouteAdmissionCompletion accept = ^(SKResponse *rejection, id<SKUploadReceiver> receiver,
+                                                       unsigned long long maximumBodyBytes) {
             @synchronized (gate) {
                 if (completed) return;
                 completed = YES;
@@ -2205,17 +2219,18 @@ didReceiveWebSocketUpgrade:(SKHTTPRequest *)HTTPRequest
                 return;
             }
             admission(receiver, maximumBodyBytes, completion);
-        });
+        };
+        route.streamingHandler(request, accept);
         return;
     }
 
     id<SKMiddleware> entry = middleware[index];
-    [entry interceptRequest:request
-                  nextAsync:^(SKRequest *nextRequest, SKRouteCompletion nextCompletion) {
+    SKAsyncNext next = ^(SKRequest *nextRequest, SKRouteCompletion nextCompletion) {
         [self executeStreamingMiddlewareAtIndex:index + 1 middleware:middleware route:route
                                         request:nextRequest admission:admission
                                      completion:nextCompletion];
-    } completion:completion];
+    };
+    [entry interceptRequest:request nextAsync:next completion:completion];
 }
 
 - (SKResponse *)responseForRequest:(SKRequest *)request

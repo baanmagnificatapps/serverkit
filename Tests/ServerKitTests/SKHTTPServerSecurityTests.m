@@ -150,7 +150,8 @@ static uint64_t SKTestPhysicalFootprint(void) {
 @property (atomic, copy) SKHTTPResponseCompletion retainedCompletion;
 @property (atomic, assign) BOOL streamRequests;
 @property (atomic, assign) unsigned long long streamLimit;
-@property (nonatomic, strong) NSMutableData *streamData;
+// Publish complete snapshots to the test thread while it waits for a chunk.
+@property (atomic, copy) NSData *streamData;
 @property (atomic, assign) NSUInteger streamCancellations;
 @property (atomic, assign) BOOL holdStreamAcknowledgement;
 @property (atomic, assign) BOOL failStreamAcknowledgement;
@@ -316,7 +317,9 @@ didReceiveRequestHeaders:(SKHTTPRequest *)request
 }
 
 - (void)receiveData:(NSData *)data completion:(SKHTTPRequestBodyChunkCompletion)completion {
-    [self.streamData appendData:data];
+    NSMutableData *snapshot = [self.streamData mutableCopy];
+    [snapshot appendData:data];
+    self.streamData = snapshot;
     if (self.holdStreamAcknowledgement) {
         self.heldStreamAcknowledgement = completion;
     } else if (self.failStreamAcknowledgement) {

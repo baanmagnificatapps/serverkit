@@ -150,10 +150,18 @@ static BOOL SKHTTPConfigurationIsValid(SKHTTPServerConfiguration *c, NSError **e
 #endif
     SKLock _stateLock;
     _Atomic uint64_t _tokenCounter;
+    atomic_bool _running;
 }
 
-@synthesize running = _running;
 @synthesize port = _port;
+
+- (BOOL)isRunning {
+    return atomic_load_explicit(&_running, memory_order_acquire);
+}
+
+- (void)setRunning:(BOOL)running {
+    atomic_store_explicit(&_running, running, memory_order_release);
+}
 
 - (instancetype)initWithConfiguration:(SKHTTPServerConfiguration *)configuration
                               delegate:(id<SKHTTPServerDelegate>)delegate {
@@ -167,6 +175,7 @@ static BOOL SKHTTPConfigurationIsValid(SKHTTPServerConfiguration *c, NSError **e
         pthread_mutex_init(&_stateLock, NULL);
 #endif
         atomic_init(&_tokenCounter, 0);
+        atomic_init(&_running, false);
         _transportQueue = SKHTTPCreateTransportQueue("com.serverkit.http.transport", DISPATCH_QUEUE_SERIAL);
         NSUInteger requestedQueues = _configuration.connectionQueueCount > 0
             ? _configuration.connectionQueueCount : [NSProcessInfo processInfo].activeProcessorCount;
@@ -405,7 +414,9 @@ static BOOL SKHTTPConfigurationIsValid(SKHTTPServerConfiguration *c, NSError **e
     SKLockAcquire(&_stateLock);
     self.connections[@(identifier)] = connection;
     SKLockRelease(&_stateLock);
-    [connection enqueue:^{ [connection start]; }];
+    // As with SKPooledBlock, own the block before passing it across an Objective-C call.
+    dispatch_block_t start = ^{ [connection start]; };
+    [connection enqueue:start];
     return YES;
 }
 
@@ -439,26 +450,27 @@ static BOOL SKHTTPConfigurationIsValid(SKHTTPServerConfiguration *c, NSError **e
 
 #pragma mark - Stop
 
+- (void)stopFromTransport {
+    if (!self.hasStarted || self.stopped) return;
+    [self beginShutdown];
+    [self forceCloseConnectionsWaiting:NO];
+    [self finishStop];
+}
+
 - (void)stop {
+    void *currentQueue = dispatch_get_specific(SKHTTPTransportQueueKey);
+    BOOL onTransport = currentQueue != NULL;
 #ifdef __linux__
-    if ([SKHTTPEventLoop isLoopThread]) {
-        // Serialize with accept, but never join the calling thread.
-        dispatch_sync(self.transportQueue, ^{
-            if (!self.hasStarted || self.stopped) return;
-            [self beginShutdown];
-            [self forceCloseConnectionsWaiting:NO];
-            [self finishStop];
-        });
-        return;
-    }
+    onTransport = onTransport || [SKHTTPEventLoop isLoopThread];
 #endif
-    if (dispatch_get_specific(SKHTTPTransportQueueKey) != NULL) {
-        // Called from transport work (for example during deallocation): no
-        // waiting is possible on a transport queue.
-        if (!self.hasStarted || self.stopped) return;
-        [self beginShutdown];
-        [self forceCloseConnectionsWaiting:NO];
-        [self finishStop];
+    if (onTransport) {
+        // Only the listener queue can stop admission. A connection callback
+        // may synchronize with it but must never wait for its own drain.
+        if (currentQueue == SKQueueContext(self.transportQueue)) {
+            [self stopFromTransport];
+        } else {
+            dispatch_sync(self.transportQueue, ^{ [self stopFromTransport]; });
+        }
         return;
     }
     __block BOOL needsShutdown = NO;
@@ -515,7 +527,8 @@ static BOOL SKHTTPConfigurationIsValid(SKHTTPServerConfiguration *c, NSError **e
     if (source) dispatch_source_cancel(source);
     SKDispatchRelease(source);
     for (SKHTTPTransportConnection *connection in [self connectionSnapshot]) {
-        [connection enqueue:^{ [connection beginShutdown]; }];
+        dispatch_block_t beginShutdown = ^{ [connection beginShutdown]; };
+        [connection enqueue:beginShutdown];
     }
 }
 
@@ -536,7 +549,8 @@ static BOOL SKHTTPConfigurationIsValid(SKHTTPServerConfiguration *c, NSError **e
         } else if (wait && !self.configuration.useEpoll) {
             dispatch_sync(queue, ^{ [connection forceClose]; });
         } else {
-            [connection enqueue:^{ [connection forceClose]; }];
+            dispatch_block_t forceClose = ^{ [connection forceClose]; };
+            [connection enqueue:forceClose];
         }
     }
 }

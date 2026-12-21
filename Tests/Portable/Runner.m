@@ -30,12 +30,20 @@ void SKTestFail(const char *file, int line, const char *condition) {
 - (void)waitForExpectations:(NSArray<XCTestExpectation *> *)items timeout:(NSTimeInterval)timeout {
     NSDate *end = [NSDate dateWithTimeIntervalSinceNow:timeout];
     for (XCTestExpectation *item in items) {
-        while (!item.fulfilled && end.timeIntervalSinceNow > 0) {
+        for (;;) {
+            // Pair with fulfill so writes made by the callback are visible
+            // before the test reads its captured results.
+            @synchronized (item) {
+                if (item.fulfilled) break;
+                if (end.timeIntervalSinceNow <= 0) {
+                    SKTestFail(__FILE__, __LINE__, item.label.UTF8String);
+                    break;
+                }
+            }
             @autoreleasepool {
                 [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.005]];
             }
         }
-        if (!item.fulfilled) SKTestFail(__FILE__, __LINE__, item.label.UTF8String);
     }
 }
 @end

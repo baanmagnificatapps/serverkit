@@ -1212,29 +1212,36 @@ static void SKReleaseOutput(void *ctx, void *owner, sk_output_kind kind, size_t 
     self.webSocket = YES;
     self.parser = nil;
     __weak SKHTTPTransportServer *weakServer = server;
+    SKWebSocketCodecReserveBlock reserve = ^BOOL(NSUInteger bytes) {
+        return [weakServer reserveWebSocketIncomingBytes:bytes];
+    };
+    SKWebSocketCodecReleaseBlock releaseBytes = ^(NSUInteger bytes) {
+        [weakServer releaseWebSocketIncomingBytes:bytes];
+    };
     self.codec = [[SKWebSocketCodec alloc]
         initWithMaximumMessageBytes:self.configuration.maxWebSocketMessageBytes
                    maximumFragments:self.configuration.maxWebSocketFragmentsPerMessage
-                            reserve:^BOOL(NSUInteger bytes) { return [weakServer reserveWebSocketIncomingBytes:bytes]; }
-                            release:^(NSUInteger bytes) { [weakServer releaseWebSocketIncomingBytes:bytes]; }];
+                            reserve:reserve
+                            release:releaseBytes];
     __weak typeof(self) weakSelf = self;
     SKQueueCapture queue = SKCaptureConnection(self);
     SKQueueCapture handlerQueue = SKCaptureQueue(server.handlerQueue);
-    self.socket = [[SKWebSocket alloc]
-        initWithSubprotocol:subprotocol.length > 0 ? subprotocol : nil
-                    enqueue:^(SKWebSocketMessageType type, NSData *data, SKWebSocketSendCompletion completion) {
+    SKWebSocketEnqueueBlock enqueue = ^(SKWebSocketMessageType type, NSData *data,
+                                        SKWebSocketSendCompletion completion) {
         SKSubmit(queue, ^{
             SKWebSocketSendResult result = SKWebSocketSendResultClosed;
             SKHTTPTransportConnection *connection = weakSelf;
             if (connection) result = [connection enqueueMessageOfType:type data:data];
             dispatch_async(SKCapturedQueue(handlerQueue), ^{ completion(result); });
         });
-    }
-                      close:^(NSUInteger code, NSString *reason) {
+    };
+    SKWebSocketCloseBlock closeSocket = ^(NSUInteger code, NSString *reason) {
         SKSubmit(queue, ^{
             [weakSelf closeWebSocketWithCode:code reason:reason];
         });
-    }];
+    };
+    self.socket = [[SKWebSocket alloc] initWithSubprotocol:subprotocol.length > 0 ? subprotocol : nil
+                                                  enqueue:enqueue close:closeSocket];
     self.webSocketEventQueue = dispatch_queue_create_with_target("com.serverkit.http.websocket",
                                                                  DISPATCH_QUEUE_SERIAL, SKCapturedQueue(handlerQueue));
     // Announce the open before writing the 101 so that any later close

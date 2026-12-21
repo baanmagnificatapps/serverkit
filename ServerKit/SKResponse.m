@@ -28,11 +28,12 @@ static NSString *SKLogEscapedResponseValue(NSString *value);
     self = [super init];
     if (self) {
         SKValidateResponseContentType(contentType, status);
-        SKValidateResponseHeaders(headers);
+        // NSDictionary.copy alone retains mutable strings that the caller may reuse.
+        _headers = headers.count ? [[NSDictionary alloc] initWithDictionary:headers copyItems:YES] : @{};
+        SKValidateResponseHeaders(_headers);
         _statusCode = status;
         _body = [body copy];
         _contentType = [contentType copy] ?: @"";
-        _headers = [headers copy] ?: @{};
         _setCookieHeaderValues = [setCookieHeaderValues copy] ?: @[];
     }
     return self;

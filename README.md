@@ -207,6 +207,10 @@ NSLog(@"%@", user.name);
 
 The result is `Sam`. When you [query a database](developer_documentation.md#running-sql), pass a row from the result to the same mapper.
 
+## Reliability
+
+ServerKit’s [reliability suite](docs/reliability/README.md) checks that credentials, cookies, session data and response bodies stay with the right request as clients reuse connections. It also exercises timeouts, disconnects, WebSockets, database rollbacks and graceful shutdown. The [Linux ARM64 test report](docs/reliability/2026-12-21/README.md) includes resource measurements for epoll and libdispatch.
+
 ## Benchmarks
 
 ### Linux ARM64 at 200 connections

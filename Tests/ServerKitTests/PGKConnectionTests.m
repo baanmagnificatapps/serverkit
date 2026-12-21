@@ -435,7 +435,8 @@
         return connection;
     }];
 
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    dispatch_group_t query = dispatch_group_create();
+    dispatch_group_async(query, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         [pool execute:@"SELECT blocked" parameters:@[] error:NULL];
     });
     XCTAssertEqual(dispatch_semaphore_wait(connection.didStartExecution,
@@ -452,10 +453,8 @@
     XCTAssertEqualObjects(error.localizedDescription, @"Postgres connection pool is shut down.");
 
     dispatch_semaphore_signal(connection.mayFinishExecution);
-    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:1.0];
-    while (connection.disconnectCount == 0 && deadline.timeIntervalSinceNow > 0.0) {
-        [NSThread sleepForTimeInterval:0.005];
-    }
+    XCTAssertEqual(dispatch_group_wait(query, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC)), 0);
+    SKDispatchRelease(query);
     XCTAssertEqual(connection.disconnectCount, (NSUInteger)1);
     XCTAssertEqual(connection.resetCount, (NSUInteger)0);
 }
