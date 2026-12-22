@@ -1,7 +1,8 @@
 #import <XCTest/XCTest.h>
 #import <DatabaseKit/DatabaseKit.h>
+#import <PostgresKit/PostgresKit.h>
 
-@interface DBKFakeMigrationDatabase : NSObject <DBKDatabase, DBKScriptExecuting, DBKMigrationLocking>
+@interface DBKFakeMigrationDatabase : NSObject <DBKDatabase, DBKScriptExecuting, DBKMigrationLocking, DBKMigrationStorage>
 @property (nonatomic, strong) NSMutableArray<NSString *> *commands;
 @property (nonatomic, strong) NSMutableArray<NSString *> *scripts;
 @property (nonatomic, strong) NSMutableArray<NSString *> *events;
@@ -15,6 +16,10 @@
 @end
 
 @implementation DBKFakeMigrationDatabase
+
++ (NSString *)migrationSetupSQL { return [PGKConnection migrationSetupSQL]; }
++ (NSString *)migrationReadSQL { return [PGKConnection migrationReadSQL]; }
++ (NSString *)migrationInsertSQL { return [PGKConnection migrationInsertSQL]; }
 
 - (instancetype)init {
     self = [super init];

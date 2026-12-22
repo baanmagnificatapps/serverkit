@@ -5,9 +5,9 @@ command="${1:-help}"
 if (( $# )); then shift; fi
 
 validate_modules() {
-  local allowed='^(postgres|viewkit|mcp)(,(postgres|viewkit|mcp))*$'
+  local allowed='^(postgres|sqlite|viewkit|mcp)(,(postgres|sqlite|viewkit|mcp))*$'
   if [[ ! $1 =~ $allowed ]]; then
-    echo 'Expected one or more modules from postgres, viewkit, mcp.' >&2
+    echo 'Expected one or more modules from postgres, sqlite, viewkit, mcp.' >&2
     exit 64
   fi
 }
@@ -49,7 +49,7 @@ print_modules() {
   else
     selection=${selection:-none}
     printf 'Enabled modules: %s\n' "${selection//;/, }"
-    echo 'Available modules: postgres, viewkit, mcp'
+    echo 'Available modules: postgres, sqlite, viewkit, mcp'
   fi
 }
 
@@ -88,9 +88,26 @@ change_modules() {
       echo 'Module selection saved. Fix the CMake error and retry the command.' >&2
       exit 1
     }
+    # Make can miss compiler flag changes made in the same second. Rebuild
+    # the entry point and test app when a module changes their definitions.
+    if [[ "$selection" != "$current" ]]; then
+      cmake --build build --target clean
+    fi
   fi
   print_modules "$selection"
 }
+
+# Developer commands may read the generated module selection as data only.
+# Never load application code or create a file to inspect a database.
+case "$command" in
+  db:schema|context|mcp)
+    if [[ -z ${SERVERKIT_SQLITE_PATH+x} && -z ${SERVERKIT_DATABASE_URL+x} && -f modules.cmake ]]; then
+      selection=$(project_modules 2>/dev/null || true)
+      if [[ ";$selection;" == *";sqlite;"* && ";$selection;" != *";postgres;"* ]]; then
+        export SERVERKIT_SQLITE_PATH=Database/app.sqlite3
+      fi
+    fi ;;
+esac
 
 case "$command" in
   --version) echo "ServerKit @PROJECT_VERSION@"; exit 0 ;;
@@ -108,11 +125,11 @@ case "$command" in
     sed -e "s/__APP_NAME__/$1/g" -e "s/__MODULES__/${modules:-none}/g" \
       "$prefix/share/serverkit/Template/AGENTS.md" > "$1/AGENTS.md"
     mkdir -p "$1/Sources" "$1/Database/Migrations"
-    printf 'build/\n.env\n' > "$1/.gitignore"
+    printf 'build/\n.env\nDatabase/*.sqlite3\nDatabase/*.sqlite3-*\n' > "$1/.gitignore"
     exit 0 ;;
   docs|db:schema) exec "$prefix/libexec/serverkit-dev" "$prefix" "$command" "$@" ;;
   add|remove|modules|test|build|run|routes|context|mcp|db:migrate) ;;
-  *) echo 'serverkit --version | new NAME [--modules postgres,mcp,viewkit] | add MODULE... | remove MODULE... | modules [--json] | build | test | run | routes [--json] | docs [TOPIC] [--json] | context [--json] [--with-db] | db:schema [--json] | mcp [--allow-project] [--allow-tests] [--allow-db] | db:migrate'; exit 64 ;;
+  *) echo 'serverkit --version | new NAME [--modules postgres,sqlite,mcp,viewkit] | add MODULE... | remove MODULE... | modules [--json] | build | test | run | routes [--json] | docs [TOPIC] [--json] | context [--json] [--with-db] | db:schema [--json] | mcp [--allow-project] [--allow-tests] [--allow-db] | db:migrate'; exit 64 ;;
 esac
 [[ -f CMakeLists.txt && -f main.m ]] || { echo 'Run inside a CMake ServerKit application' >&2; exit 64; }
 if [[ $command == context || $command == mcp ]]; then

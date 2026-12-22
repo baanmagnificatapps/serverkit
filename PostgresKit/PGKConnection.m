@@ -100,6 +100,45 @@ static NSDate *PGKEarlierDeadline(NSDate *first, NSDate *second);
 
 @implementation PGKConnection
 
++ (NSString *)migrationSetupSQL {
+    return
+        @"CREATE SCHEMA IF NOT EXISTS serverkit;"
+         "REVOKE CREATE ON SCHEMA serverkit FROM PUBLIC;"
+         "DO $serverkit$ BEGIN "
+          "IF NOT EXISTS ("
+           "SELECT 1 FROM pg_catalog.pg_namespace "
+           "WHERE nspname = 'serverkit' "
+           "AND pg_catalog.pg_get_userbyid(nspowner) = current_user"
+          ") THEN "
+           "RAISE EXCEPTION 'serverkit schema must be owned by the connected role';"
+          "END IF;"
+         "END $serverkit$;"
+         "CREATE TABLE IF NOT EXISTS serverkit.serverkit_schema_migrations ("
+         "version TEXT PRIMARY KEY,"
+         "filename TEXT NOT NULL,"
+         "checksum TEXT NOT NULL,"
+         "applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP"
+        ");"
+         "DO $serverkit$ BEGIN "
+          "IF NOT EXISTS ("
+           "SELECT 1 FROM pg_catalog.pg_class AS c "
+           "JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace "
+           "WHERE n.nspname = 'serverkit' "
+           "AND c.relname = 'serverkit_schema_migrations' "
+           "AND c.relkind = 'r' "
+           "AND pg_catalog.pg_get_userbyid(c.relowner) = current_user"
+          ") THEN "
+           "RAISE EXCEPTION 'serverkit migration table must be an ordinary table owned by the connected role';"
+          "END IF;"
+         "END $serverkit$;";
+}
++ (NSString *)migrationReadSQL {
+    return @"SELECT version, checksum FROM serverkit.serverkit_schema_migrations";
+}
++ (NSString *)migrationInsertSQL {
+    return @"INSERT INTO serverkit.serverkit_schema_migrations (version, filename, checksum) VALUES ($1, $2, $3)";
+}
+
 - (instancetype)initWithConnectionString:(NSString *)connectionString {
     return [self initWithConnectionString:connectionString applicationSchema:@"public"];
 }

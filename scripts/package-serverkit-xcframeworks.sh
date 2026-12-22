@@ -18,7 +18,7 @@ xcrun libtool -static -o "$work/libServerKitCore.a" \
 xcodebuild -create-xcframework -library "$work/libServerKitCore.a" \
     -output "$bundles/ServerKitCore.xcframework"
 
-modules=(ServerKitHTTP ServerKit DatabaseKit PostgresKit MCPKit ServerKitMCP ViewKit ServerKitTesting)
+modules=(ServerKitHTTP ServerKit DatabaseKit SQLiteKit PostgresKit MCPKit ServerKitMCP ViewKit ServerKitTesting)
 for name in "${modules[@]}"; do
     framework="$work/$name.framework"
     root="$framework/Versions/A"
@@ -76,6 +76,8 @@ verify_universal "$core"
 cat >> "$work/check.m" <<'EOF'
 int main(void) {
     @autoreleasepool {
+        SQLiteConnection *db = [[SQLiteConnection alloc] initWithPath:@":memory:"];
+        if (![db execute:@"SELECT 1" parameters:@[] error:NULL]) return 1;
         SKApplication *app = [SKApplication application];
         app.logRequests = NO;
         [app get:@"/" asyncHandler:^(SKRequest *request, SKRouteCompletion done) {
@@ -87,7 +89,7 @@ int main(void) {
 EOF
 xcrun clang -arch arm64 -arch x86_64 -mmacosx-version-min=13.0 -fobjc-arc -fmodules \
     -fmodules-cache-path="$work/cache" -ObjC "$work/check.m" "${flags[@]}" "$core" \
-    -framework Foundation -framework CoreFoundation -o "$work/check"
+    -framework Foundation -framework CoreFoundation -lsqlite3 -o "$work/check"
 "$work/check"
 cp "$work/$archive" "$output/"
 cd "$output"

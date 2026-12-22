@@ -28,6 +28,28 @@ if you already built the tests, run `bash scripts/test-reliability.sh build/reli
 | [request lifetime](../../Tests/ServerKitTests/SKApplicationIntegrationTests.m) | completed uploads and session requests must leave memory before the app stops. |
 | [postgresql](../../Tests/ServerKitTests/PGKTransactionPostgresIntegrationTests.m) | the test forces a rollback in a pool with one connection. the next user must see neither the previous tenant setting nor the inserted row. |
 
+## sqlite
+
+the [sqlite tests](../../Tests/ServerKitTests/SQLiteConnectionTests.m) run with ctest. they check parameter binding, foreign keys, rollback, savepoints, deadlines, concurrent requests and migration checksums.
+
+the [two-process test](../../Tests/Reliability/sqlite.py) creates a temporary app and database. two processes try to apply the same migration. the test then writes each task through one server and reads it through the other. it checks the responses, row counts and database integrity. it needs python 3 with sqlite support.
+
+```sh
+cmake --install build/reliability --prefix "$PWD/build/sqlite-test-sdk"
+python3 Tests/Reliability/sqlite.py build/sqlite-test-sdk/bin/serverkit
+python3 Tests/Reliability/sqlite.py build/sqlite-test-sdk/bin/serverkit --clients 16 --rounds 250 --handlers 32
+```
+
+the first command uses 12 clients and the app's default limit of 16 concurrent handlers. the second leaves room for handlers to finish after sending a response. `--handlers` only affects the temporary app. a 503 with `request executor busy` means the server rejected the request before the database call. the test fails on any unexpected response and does not retry it.
+
+by default the client reuses connections. add `--close` to open a new tcp connection for every request. repeated runs can fill the container’s connection tracking table. if connects time out, check `nf_conntrack_count`, `nf_conntrack_max` and the kernel log.
+
+### local sqlite results, 22 december 2026
+
+the macos and ubuntu 24.04 arm64 tests used two local server processes and one sqlite file. with 16 clients and 32 handler slots per process, each run checked 4,000 writes and 4,000 reads. the keep-alive test passed once on macos and three times on ubuntu. the ubuntu test with `--close` passed three times in a fresh container network. each run checked the migration table and ended with `PRAGMA integrity_check`.
+
+two limits showed up during earlier ubuntu runs. with 16 clients and the default 16 handler slots, the server sometimes returned 503 before running the route. the default settings passed with 12 clients. repeated runs with new connections also filled all 65,536 connection tracking entries. the kernel logged dropped packets and clients timed out during tcp connect. the reruns used a fresh network with the same limit. these were short correctness tests on local machines.
+
 ## full integration run
 
 use a non-root account with curl, openssl, `libpq` and the postgresql server tools. if `pg_config --bindir` cannot find `initdb` and `pg_ctl`, set `PG_BINDIR` to their directory.

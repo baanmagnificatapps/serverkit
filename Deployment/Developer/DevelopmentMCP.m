@@ -58,7 +58,7 @@ static BOOL RegisterTools(MCPServer *server, NSString *prefix, BOOL project, BOO
             return @{@"tools": matches};
         })) return NO;
     }
-    if (database && !AddTool(server, @"describe_schema", @"Inspect PostgreSQL column metadata with the configured development connection.",
+    if (database && !AddTool(server, @"describe_schema", @"Inspect SQLite or PostgreSQL column metadata with the configured development connection.",
                               nil, NO, ^NSDictionary *(NSString *unused, NSString **failure) {
         return DatabaseSchema(failure);
     })) return NO;

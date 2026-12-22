@@ -126,9 +126,8 @@ typedef void (^SKWorkerStartHandler)(SKWorker *worker);
 /// In-process background job queue. Jobs run separately from request handlers.
 @property (nonatomic, strong, readonly) SKJobQueue *jobs;
 
-/// Optional application database dependency. ServerKit does not create or
-/// configure this database; applications may install a DatabaseKit/PostgresKit
-/// database here so route builders and tests can replace it consistently.
+/// Optional DatabaseKit dependency for routes and tests. Applications can
+/// supply a SQLiteKit connection, a PostgresKit pool or another DBKDatabase.
 @property (nonatomic, strong, nullable) id<DBKDatabase> database;
 
 /// Whether the server is currently running.

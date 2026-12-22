@@ -96,7 +96,10 @@ static NSString *DBKMigrationVersionFromFilename(NSString *filename, NSError **e
 
 @end
 
-@implementation DBKSQLMigrator
+@implementation DBKSQLMigrator {
+    Class<DBKMigrationStorage> _storage;
+    BOOL _insideBatch;
+}
 
 - (instancetype)initWithDatabase:(id<DBKDatabase>)database
                   migrationsPath:(NSString *)migrationsPath {
@@ -108,6 +111,9 @@ static NSString *DBKMigrationVersionFromFilename(NSString *filename, NSError **e
     self = [super init];
     if (self) {
         _database = database;
+        if ([database conformsToProtocol:@protocol(DBKMigrationStorage)]) {
+            _storage = (Class<DBKMigrationStorage>)[database class];
+        }
         _migrationsPath = [migrationsPath copy];
     }
     return self;
@@ -252,6 +258,19 @@ static NSString *DBKMigrationVersionFromFilename(NSString *filename, NSError **e
 
 - (BOOL)migrateWithAppliedCount:(NSUInteger *)appliedCount
                           error:(NSError **)error {
+    if ([self.database respondsToSelector:@selector(performMigrationBatch:error:)]) {
+        id<DBKMigrationStorage> driver = (id<DBKMigrationStorage>)self.database;
+        __block NSUInteger count = 0;
+        BOOL ok = [driver performMigrationBatch:^BOOL(id<DBKDatabase> handle, NSError **failure) {
+            DBKSQLMigrator *batch = [[DBKSQLMigrator alloc] initWithDatabase:handle migrationsPath:self.migrationsPath];
+            batch->_storage = self->_storage;
+            batch->_insideBatch = YES;
+            return [batch migrateWithoutLockWithAppliedCount:&count error:failure];
+        } error:error];
+        if (ok && appliedCount) *appliedCount = count;
+        return ok;
+    }
+
     BOOL lockAcquired = NO;
     if (![self tryAcquireMigrationLock:&lockAcquired error:error]) {
         return NO;
@@ -358,36 +377,12 @@ static NSString *DBKMigrationVersionFromFilename(NSString *filename, NSError **e
 }
 
 - (BOOL)ensureSchemaMigrationsTableWithError:(NSError **)error {
-    NSString *sql =
-        @"CREATE SCHEMA IF NOT EXISTS serverkit;"
-         "REVOKE CREATE ON SCHEMA serverkit FROM PUBLIC;"
-         "DO $serverkit$ BEGIN "
-          "IF NOT EXISTS ("
-           "SELECT 1 FROM pg_catalog.pg_namespace "
-           "WHERE nspname = 'serverkit' "
-           "AND pg_catalog.pg_get_userbyid(nspowner) = current_user"
-          ") THEN "
-           "RAISE EXCEPTION 'serverkit schema must be owned by the connected role';"
-          "END IF;"
-         "END $serverkit$;"
-         "CREATE TABLE IF NOT EXISTS serverkit.serverkit_schema_migrations ("
-         "version TEXT PRIMARY KEY,"
-         "filename TEXT NOT NULL,"
-         "checksum TEXT NOT NULL,"
-         "applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP"
-        ");"
-         "DO $serverkit$ BEGIN "
-          "IF NOT EXISTS ("
-           "SELECT 1 FROM pg_catalog.pg_class AS c "
-           "JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace "
-           "WHERE n.nspname = 'serverkit' "
-           "AND c.relname = 'serverkit_schema_migrations' "
-           "AND c.relkind = 'r' "
-           "AND pg_catalog.pg_get_userbyid(c.relowner) = current_user"
-          ") THEN "
-           "RAISE EXCEPTION 'serverkit migration table must be an ordinary table owned by the connected role';"
-          "END IF;"
-         "END $serverkit$;";
+    if (!_storage) {
+        if (error) *error = DBKSQLMigratorError(DBKSQLMigratorErrorMigrationFailed,
+                                                @"This database does not provide migration storage.");
+        return NO;
+    }
+    NSString *sql = [_storage migrationSetupSQL];
     if ([self.database conformsToProtocol:@protocol(DBKScriptExecuting)]) {
         id<DBKScriptExecuting> scriptDatabase = (id<DBKScriptExecuting>)self.database;
         return [scriptDatabase executeScript:sql error:error] != nil;
@@ -396,7 +391,7 @@ static NSString *DBKMigrationVersionFromFilename(NSString *filename, NSError **e
 }
 
 - (NSDictionary<NSString *, NSString *> *)appliedMigrationChecksumsWithError:(NSError **)error {
-    DBKResult *result = [self.database execute:@"SELECT version, checksum FROM serverkit.serverkit_schema_migrations"
+    DBKResult *result = [self.database execute:[_storage migrationReadSQL]
                                     parameters:@[]
                                          error:error];
     if (result == nil) {
@@ -416,7 +411,7 @@ static NSString *DBKMigrationVersionFromFilename(NSString *filename, NSError **e
 
 - (BOOL)applyMigration:(DBKSQLMigration *)migration error:(NSError **)error {
     NSError *transactionError = nil;
-    if ([self.database execute:@"BEGIN" parameters:@[] error:&transactionError] == nil) {
+    if (!_insideBatch && [self.database execute:@"BEGIN" parameters:@[] error:&transactionError] == nil) {
         if (error != NULL) {
             *error = DBKSQLMigratorUnderlyingError(DBKSQLMigratorErrorMigrationFailed,
                                                   [NSString stringWithFormat:@"Could not start transaction for migration %@.",
@@ -436,7 +431,7 @@ static NSString *DBKMigrationVersionFromFilename(NSString *filename, NSError **e
     }
 
     if (!scriptSucceeded) {
-        [self.database execute:@"ROLLBACK" parameters:@[] error:NULL];
+        if (!_insideBatch) [self.database execute:@"ROLLBACK" parameters:@[] error:NULL];
         if (error != NULL) {
             *error = DBKSQLMigratorUnderlyingError(DBKSQLMigratorErrorMigrationFailed,
                                                   [NSString stringWithFormat:@"Migration %@ failed.",
@@ -448,11 +443,11 @@ static NSString *DBKMigrationVersionFromFilename(NSString *filename, NSError **e
 
     NSError *insertError = nil;
     DBKResult *insertResult =
-        [self.database execute:@"INSERT INTO serverkit.serverkit_schema_migrations (version, filename, checksum) VALUES ($1, $2, $3)"
+        [self.database execute:[_storage migrationInsertSQL]
                     parameters:@[ migration.version, migration.filename, migration.checksum ]
                          error:&insertError];
     if (insertResult == nil) {
-        [self.database execute:@"ROLLBACK" parameters:@[] error:NULL];
+        if (!_insideBatch) [self.database execute:@"ROLLBACK" parameters:@[] error:NULL];
         if (error != NULL) {
             *error = DBKSQLMigratorUnderlyingError(DBKSQLMigratorErrorMigrationFailed,
                                                   [NSString stringWithFormat:@"Could not record migration %@.",
@@ -463,7 +458,7 @@ static NSString *DBKMigrationVersionFromFilename(NSString *filename, NSError **e
     }
 
     NSError *commitError = nil;
-    if ([self.database execute:@"COMMIT" parameters:@[] error:&commitError] == nil) {
+    if (!_insideBatch && [self.database execute:@"COMMIT" parameters:@[] error:&commitError] == nil) {
         [self.database execute:@"ROLLBACK" parameters:@[] error:NULL];
         if (error != NULL) {
             *error = DBKSQLMigratorUnderlyingError(DBKSQLMigratorErrorMigrationFailed,

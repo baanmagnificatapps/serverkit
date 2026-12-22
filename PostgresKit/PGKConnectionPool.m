@@ -36,6 +36,10 @@ static void PGKDispose(void *item) {
     sk_pool *_pool;
 }
 
++ (NSString *)migrationSetupSQL { return [PGKConnection migrationSetupSQL]; }
++ (NSString *)migrationReadSQL { return [PGKConnection migrationReadSQL]; }
++ (NSString *)migrationInsertSQL { return [PGKConnection migrationInsertSQL]; }
+
 + (instancetype)poolFromEnvironment {
     NSString *url = NSProcessInfo.processInfo.environment[@"SERVERKIT_DATABASE_URL"];
     return url.length ? [[self alloc] initWithConnectionString:url] : nil;

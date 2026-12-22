@@ -49,7 +49,7 @@ FOUNDATION_EXPORT NSString * _Nullable PGKErrorDiagnosticDetail(NSError * _Nulla
 /// This first version is a single serialized connection. It is safe to share
 /// across request threads, but concurrent queries wait on an internal lock.
 /// A transaction or session holds that lock until its block returns.
-@interface PGKConnection : NSObject <DBKDatabase, DBKDeadlineDatabase, DBKScriptExecuting, DBKMigrationLocking, DBKTransactionalDatabase>
+@interface PGKConnection : NSObject <DBKDatabase, DBKDeadlineDatabase, DBKScriptExecuting, DBKMigrationLocking, DBKMigrationStorage, DBKTransactionalDatabase>
 
 @property (nonatomic, copy, readonly) NSString *connectionString;
 /// Schema used for unqualified application objects. Defaults to `public`.

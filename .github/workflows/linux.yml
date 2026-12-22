@@ -101,9 +101,14 @@ jobs:
           sha256sum -c "$linux.sha256" "$mac.sha256"
           assets=("$linux" "$linux.sha256" "$mac" "$mac.sha256")
           if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            notes_file="$GITHUB_WORKSPACE/docs/releases/$version.md"
+            if [[ -s "$notes_file" ]]; then
+              notes=(--notes-file "$notes_file")
+            else
+              notes=(--notes "Universal macOS XCFrameworks (Apple silicon and Intel) and the Linux x86_64 SDK. See the [installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/docs/releases.md) and [benchmarks](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/README.md#benchmarks).")
+            fi
             gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
-              --verify-tag --title "ServerKit $version" \
-              --notes "Universal macOS XCFrameworks (Apple silicon and Intel) and the Linux x86_64 SDK. See the [installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/docs/releases.md) and [benchmarks](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/README.md#benchmarks)." \
+              --verify-tag --title "ServerKit $version" "${notes[@]}" \
               "${assets[@]}"
           fi
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir downloaded

@@ -15,7 +15,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// pool again from the same thread fails with
 /// `PGKConnectionErrorTransactionMisuse`, because the statement would run outside
 /// the transaction and could wait forever for a second connection.
-@interface PGKConnectionPool : NSObject <DBKDatabase, DBKDeadlineDatabase, DBKScriptExecuting, DBKMigrationLocking, DBKTransactionalDatabase>
+@interface PGKConnectionPool : NSObject <DBKDatabase, DBKDeadlineDatabase, DBKScriptExecuting, DBKMigrationLocking, DBKMigrationStorage, DBKTransactionalDatabase>
 
 @property (nonatomic, copy, readonly) NSString *connectionString;
 /// Schema used for unqualified application objects on every pooled connection.

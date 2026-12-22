@@ -1,5 +1,6 @@
 #import "Developer.h"
 #import <PostgresKit/PostgresKit.h>
+#import <SQLiteKit/SQLiteKit.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
@@ -17,7 +18,7 @@ NSDictionary *Documentation(NSString *prefix, NSString *topic) {
     NSDictionary *aliases = @{
         @"Your application object": @"app", @"Create an application with optional modules": @"modules",
         @"Application Structure": @"structure", @"Application Tests": @"testing",
-        @"PostgreSQL Setup": @"postgres", @"Running SQL": @"sql", @"SQL Migrations": @"migrations",
+        @"SQLite": @"sqlite", @"PostgreSQL Setup": @"postgres", @"Running SQL": @"sql", @"SQL Migrations": @"migrations",
         @"MCP Servers": @"mcp", @"HTML Rendering With ViewKit": @"viewkit",
         @"Asynchronous Routes": @"async", @"Developer tools": @"tools"
     };
@@ -40,8 +41,37 @@ NSDictionary *Documentation(NSString *prefix, NSString *topic) {
 NSDictionary *DatabaseSchema(NSString **failure) {
     NSDictionary *env = NSProcessInfo.processInfo.environment;
     NSString *url = env[@"SERVERKIT_DATABASE_URL"];
+    NSString *path = env[@"SERVERKIT_SQLITE_PATH"];
+    if (path) {
+        if (url || !path.length || [path isEqual:@":memory:"] || [path hasPrefix:@"file:"]) {
+            *failure = @"Set only SERVERKIT_SQLITE_PATH to an existing SQLite file.";
+            return nil;
+        }
+        SQLiteConnection *db = [[SQLiteConnection alloc] initReadOnlyWithPath:path];
+        NSString *sql = @"SELECT s.name AS relation, c.name, c.type, c.[notnull] AS required, c.pk "
+                         "FROM main.sqlite_schema AS s JOIN pragma_table_xinfo(s.name, 'main') AS c "
+                         "WHERE s.type IN ('table', 'view') AND s.name NOT GLOB 'sqlite_*' AND c.hidden != 1 "
+                         "ORDER BY s.name, c.cid";
+        DBKResult *result = [db execute:sql parameters:@[] error:NULL];
+        if (!result) {
+            *failure = @"Could not inspect SQLite. Check the file and permissions.";
+            return nil;
+        }
+        NSMutableDictionary *tables = [NSMutableDictionary dictionary];
+        for (DBKRow *row in result.rows) {
+            NSString *table = [row stringForColumn:@"relation"];
+            if (!tables[table]) tables[table] = [NSMutableArray array];
+            BOOL pk = [[row valueForColumn:@"pk"] boolValue];
+            BOOL required = [[row valueForColumn:@"required"] boolValue];
+            NSString *type = [row stringForColumn:@"type"];
+            [tables[table] addObject:@{@"name": [row stringForColumn:@"name"], @"type": type,
+                                       @"nullable": @(!(required || (pk && [type.uppercaseString isEqual:@"INTEGER"]))),
+                                       @"primaryKey": @(pk)}];
+        }
+        return @{@"schema": @"main", @"tables": tables};
+    }
     if (!url.length) {
-        *failure = @"Set SERVERKIT_DATABASE_URL to a development or test database.";
+        *failure = @"Set SERVERKIT_DATABASE_URL or SERVERKIT_SQLITE_PATH for a development or test database.";
         return nil;
     }
     NSString *schema = env[@"SERVERKIT_DATABASE_SCHEMA"] ?: @"public";

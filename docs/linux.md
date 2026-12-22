@@ -80,6 +80,7 @@ omit `--modules` for a basic app. for more than one module, use a comma-separate
 | command | result |
 |---|---|
 | `serverkit modules` | lists the modules in the project |
+| `serverkit add sqlite` | links sqlitekit and the system sqlite library |
 | `serverkit add postgres viewkit` | adds both modules |
 | `serverkit remove viewkit` | removes viewkit |
 
@@ -87,7 +88,11 @@ run these commands from the app directory. adding or removing a module also upda
 
 ### database
 
-the cli reads environment variables from the process that started it. it does not load shell profiles or `.env` files. set `SERVERKIT_DATABASE_URL` and run `serverkit db:migrate` to apply the sql files in `Database/Migrations`. starting the app leaves migrations alone.
+the cli reads environment variables from the process that started it. it does not load shell profiles or `.env` files. run `serverkit db:migrate` to apply the sql files in `Database/Migrations`. starting the app leaves migrations alone.
+
+for sqlite, use `serverkit new Todo --modules sqlite`. the default file is `Database/app.sqlite3`. set `SERVERKIT_SQLITE_PATH` for another path. keep the database on a local disk in a directory the app can write to. use `libsqlite3-dev` when building the sdk or linking sqlite apps on ubuntu. see [sqlite](../developer_documentation.md#sqlite) for queries and transactions.
+
+for postgres, set `SERVERKIT_DATABASE_URL`. if both modules are enabled, set only the variable for the database you want to migrate.
 
 the synchronous and asynchronous postgresql clients and the durable job store check the configured library path first. they then try `libpq.so.5` and `libpq.so`.
 

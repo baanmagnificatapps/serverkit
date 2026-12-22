@@ -19,6 +19,10 @@ int main(void) {
 }
 ```
 
+## new in 0.7.3
+
+[serverkit 0.7.3](https://github.com/baanmagnificatapps/serverkit/releases/tag/v0.7.3) adds sqlite on macos and ubuntu. use a local file for your app and a fresh in-memory database for tests. sqlite and postgresql share the DatabaseKit query and migration APIs. see the [release notes](docs/releases/0.7.3.md) for upgrade steps and the change for custom database drivers.
+
 ## installation
 
 | system | what you need |
@@ -66,6 +70,22 @@ press `ctrl+c` in the server terminal. from the app directory, list the routes a
 serverkit routes
 serverkit test
 ```
+
+## start with sqlite
+
+create an app, add a table and check its columns.
+
+```sh
+serverkit new Todo --modules sqlite
+cd Todo
+echo 'CREATE TABLE tasks (id INTEGER PRIMARY KEY, title TEXT NOT NULL);' > Database/Migrations/001_tasks.sql
+serverkit db:migrate
+serverkit db:schema
+```
+
+the starter app uses `Database/app.sqlite3`. set `SERVERKIT_SQLITE_PATH` to choose another file. `serverkit test` uses a fresh in-memory database.
+
+to add sqlite to an existing app, run `serverkit add sqlite`, import `<SQLiteKit/SQLiteKit.h>` and set `app.database = [SQLiteConnection connectionFromEnvironment];` after creating the app. see the [sqlite guide](developer_documentation.md#sqlite) for queries, transactions and migration rules.
 
 ## manual installation
 
@@ -125,7 +145,7 @@ each new app includes `AGENTS.md` with project instructions for coding assistant
 |---|---|
 | `serverkit docs routing` | shows routing examples offline |
 | `serverkit context --json` | lists routes, middleware, modules, migrations and mcp tools in a trusted app |
-| `serverkit db:schema --json` | lists postgresql tables and columns |
+| `serverkit db:schema --json` | lists sqlite or postgresql tables and columns |
 | `serverkit mcp` | starts a local mcp server for your editor over standard input and output |
 
 by default, the local mcp server can read sdk docs and list migration filenames. see [developer tools](developer_documentation.md#developer-tools) for other permissions and examples.

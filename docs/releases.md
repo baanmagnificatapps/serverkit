@@ -37,6 +37,7 @@ to use the frameworks in xcode, open your target’s build settings and build ph
 
 | feature | extra frameworks |
 |---|---|
+| sqlite | `DatabaseKit`, `SQLiteKit` and the system library `libsqlite3.tbd` |
 | postgresql | `DatabaseKit` and `PostgresKit` |
 | mcp | `MCPKit` and `ServerKitMCP` |
 | views | `ViewKit` |
@@ -44,7 +45,7 @@ to use the frameworks in xcode, open your target’s build settings and build ph
 
 ### linux x86_64
 
-the sdk targets ubuntu 24.04. install the [gnustep build tools](linux.md) first.
+the sdk targets ubuntu 24.04. install the [gnustep build tools](linux.md) and `libsqlite3-dev` first.
 
 ```sh
 archive=serverkit-0.7.2-Linux-x86_64.tar.gz

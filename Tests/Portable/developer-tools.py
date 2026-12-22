@@ -7,7 +7,7 @@ import sys
 
 cli, version = sys.argv[1:]
 env = dict(os.environ, SERVERKIT_ENV="development")
-for key in ("SERVERKIT_DATABASE_URL", "SERVERKIT_DATABASE_SCHEMA", "SERVERKIT_MIGRATIONS_PATH"):
+for key in ("SERVERKIT_SQLITE_PATH", "SERVERKIT_DATABASE_URL", "SERVERKIT_DATABASE_SCHEMA", "SERVERKIT_MIGRATIONS_PATH"):
     env.pop(key, None)
 
 
@@ -44,7 +44,7 @@ def data(reply):
 
 
 topics = json.loads(run("docs", "--json"))["topics"]
-assert {"tools", "routing", "testing", "mcp", "postgres", "sql"} <= set(topics)
+assert {"tools", "routing", "testing", "mcp", "postgres", "sqlite", "sql"} <= set(topics)
 assert "SKRouteCompletion" in run("docs", "routing")
 assert json.loads(run("docs", "sql", "--json"))["version"] == version
 run("docs", "../../main.m", status=64)
@@ -124,4 +124,57 @@ if os.environ.get("SERVERKIT_SCHEMA_TEST_URL"):
     assert json.loads(run("context", "--with-db", "--json", **settings))["database"] == db
     schema, = mcp(["--allow-db"], [tool("describe_schema")], **settings)
     assert data(schema) == db
+# Exercise an installed SQLite SDK, including the default file, metadata-only
+# development tools and the test application's separate in-memory database.
+os.chdir("..")
+run("new", "LocalDB", "--modules", "sqlite")
+os.chdir("LocalDB")
+assert json.loads(run("modules", "--json")) == {"modules": ["sqlite"]}
+assert "SQLiteConnection" in run("docs", "sqlite")
+file = Path("Database/app.sqlite3")
+run("db:schema", status=1)
+run("routes", "--json")
+assert not file.exists()
+Path("Database/Migrations/001_create.sql").write_text(
+    "CREATE TABLE notes(id INTEGER PRIMARY KEY, title TEXT NOT NULL DEFAULT 'private-default');"
+    "INSERT INTO notes(title) VALUES('private-row');")
+run("db:migrate")
+run("db:migrate")
+assert file.is_file()
+schema = json.loads(run("db:schema", "--json"))
+assert schema["schema"] == "main"
+assert schema["tables"]["notes"] == [
+    {"name": "id", "type": "INTEGER", "nullable": False, "primaryKey": True},
+    {"name": "title", "type": "TEXT", "nullable": False, "primaryKey": False}]
+assert "private-" not in json.dumps(schema)
+assert json.loads(run("context", "--with-db", "--json"))["database"] == schema
+denied, = mcp([], [tool("describe_schema")])
+assert "error" in denied
+metadata, = mcp(["--allow-db"], [tool("describe_schema")])
+assert data(metadata) == schema
+run("db:schema", status=1, SERVERKIT_SQLITE_PATH="missing.sqlite3")
+assert not Path("missing.sqlite3").exists()
+run("db:migrate", status=64, SERVERKIT_SQLITE_PATH=str(file), SERVERKIT_DATABASE_URL="postgres:///unused")
+Path("Tests/DatabaseTests.m").write_text("""
+#import <XCTest/XCTest.h>
+#import <ServerKitTesting/ServerKitTesting.h>
+#import <SQLiteKit/SQLiteKit.h>
+@interface DatabaseTests : XCTestCase
+@end
+@implementation DatabaseTests
+- (void)testDatabase {
+    id<DBKDatabase> db = [SKApplication testApplication].database;
+    XCTAssertNotNil(db);
+    XCTAssertNil([db execute:@"SELECT * FROM notes" parameters:@[] error:NULL]);
+    XCTAssertNotNil([db execute:@"CREATE TABLE notes(id INTEGER)" parameters:@[] error:NULL]);
+}
+@end
+""")
+run("test", SERVERKIT_SQLITE_PATH=str(file))
+Path("Tests/DatabaseTests.m").unlink()
+run("remove", "sqlite")
+run("build")
+run("add", "sqlite")
+run("db:migrate", SERVERKIT_SQLITE_PATH="Database/other.sqlite3")
+assert Path("Database/other.sqlite3").is_file()
 print("Developer CLI and stdio MCP checks passed")

@@ -1,9 +1,14 @@
 #import <ServerKit/ServerKit.h>
+#if SK_SQLITE && !SK_POSTGRES
+#import <SQLiteKit/SQLiteKit.h>
+#endif
 
-int main(void)
-{
+int main(void) {
     @autoreleasepool {
         SKApplication *app = [SKApplication new];
+#if SK_SQLITE && !SK_POSTGRES
+        app.database = [SQLiteConnection connectionFromEnvironment];
+#endif
 
         [app get:@"/" asyncHandler:^(SKRequest *request, SKRouteCompletion finish) {
             finish([SKResponse text:@"Hello, World!"]);

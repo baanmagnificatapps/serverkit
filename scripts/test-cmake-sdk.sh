@@ -18,7 +18,7 @@ fi
 cd "$work"
 python3 "$root/Tests/Portable/developer-tools.py" "$cli" "$version"
 python3 "$root/Tests/Portable/modules.py" "$cli"
-"$cli" new AllModules --modules postgres,mcp,viewkit
+"$cli" new AllModules --modules postgres,sqlite,mcp,viewkit
 (cd AllModules && "$cli" build && "$cli" test)
 # Command dispatch must work without a database, an open listener or production configuration.
 expect_usage() {
@@ -26,7 +26,7 @@ expect_usage() {
     "$@" || status=$?
     [[ $status == 64 ]]
 }
-expect_usage env -u SERVERKIT_DATABASE_URL AllModules/build/app db:migrate
+expect_usage env -u SERVERKIT_DATABASE_URL -u SERVERKIT_SQLITE_PATH AllModules/build/app db:migrate
 "$cli" new Example
 if "$cli" new Example; then exit 1; fi
 cd Example

@@ -44,6 +44,20 @@ typedef NS_ENUM(NSInteger, DBKSQLMigratorErrorCode) {
 
 @end
 
+/// The driver owns the migration ledger dialect. The read query returns
+/// version and checksum. The insert binds version, filename and checksum.
+@protocol DBKMigrationStorage <NSObject>
++ (NSString *)migrationSetupSQL;
++ (NSString *)migrationReadSQL;
++ (NSString *)migrationInsertSQL;
+
+@optional
+/// For drivers whose write transaction also serializes migration runs.
+/// Begin before inspecting the ledger and commit only if the block succeeds.
+- (BOOL)performMigrationBatch:(BOOL (^)(id<DBKDatabase> database, NSError **error))block
+                         error:(NSError **)error;
+@end
+
 @interface DBKSQLMigration : NSObject
 
 @property (nonatomic, copy, readonly) NSString *version;

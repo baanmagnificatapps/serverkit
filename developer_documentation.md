@@ -43,15 +43,15 @@ serverkit run
 ```
 
 Omit `--modules` for a core app or choose a comma-separated subset of
-`postgres`, `viewkit` and `mcp`. The SDK links ServerKit statically.
+`postgres`, `sqlite`, `viewkit` and `mcp`. The SDK links ServerKit statically.
 The template places the entry point and routes in `main.m`
 and tests under `Tests/`. Put additional implementation files in `Sources/`.
-Use `serverkit db:migrate` with the postgres module for SQL migrations.
+Use `serverkit db:migrate` with sqlite or postgres for SQL migrations.
 
 ### Change modules in an existing app
 
 Run these commands from a generated project root. The SDK includes the
-`postgres`, `viewkit` and `mcp` libraries, so adding them requires no downloads.
+`postgres`, `sqlite`, `viewkit` and `mcp` libraries, so adding them requires no downloads.
 
 ```sh
 serverkit modules
@@ -120,7 +120,7 @@ migration filenames. Use `--with-db` to explicitly include the schema.
 with `--json`. They and the development MCP server require a development or
 test environment. An unset `SERVERKIT_ENV` defaults to development.
 
-`db:schema` uses the SDK's PostgresKit and a fixed metadata query. It requires
+For PostgreSQL, `db:schema` uses the SDK's PostgresKit and a fixed metadata query. It requires
 libpq and `SERVERKIT_DATABASE_URL` for a development or test database. Use
 a least-privileged role. The default schema is `public`. Set
 `SERVERKIT_DATABASE_SCHEMA` to inspect a different schema. This inspection
@@ -2633,6 +2633,83 @@ about 3 ms.
 Use 1 worker unless you need the isolation; then start with 2, and measure
 before going higher.
 
+## SQLite
+
+use sqlite for a local database on one machine. the sdk links the system sqlite library.
+on ubuntu, install `libsqlite3-dev` when building from source. if you link the macos
+frameworks by hand, add SQLiteKit, DatabaseKit and `libsqlite3.tbd`.
+
+```sh
+serverkit new Todo --modules sqlite
+cd Todo
+echo 'CREATE TABLE tasks(id INTEGER PRIMARY KEY, title TEXT NOT NULL);' > Database/Migrations/001_tasks.sql
+serverkit db:migrate
+serverkit db:schema --json
+serverkit run
+```
+
+the new app sets `app.database` to a lazy connection. the first query opens
+`Database/app.sqlite3`. set `SERVERKIT_SQLITE_PATH` to use another local file.
+create the parent directory first. keep the database, its wal and its shared
+memory file outside public directories and version control.
+
+run `serverkit add sqlite` to link the module in an existing project. if the
+entry point has no sqlite setup, import `<SQLiteKit/SQLiteKit.h>` and add this
+after creating the app. when both database modules are enabled, choose the
+app database in your code and set just one target for cli commands.
+
+```objc
+SQLiteConnection *db = [SQLiteConnection connectionFromEnvironment];
+app.database = db;
+```
+
+use the existing DatabaseKit methods. for example, inside a request handler
+with a validated title and a captured connection, insert a task and read its id.
+
+```objc
+NSError *error = nil;
+DBKResult *result = [db execute:@"INSERT INTO tasks(title) VALUES (?) RETURNING id"
+                     parameters:@[title] error:&error];
+if (!result) {
+    finish([SKResponse internalServerError]);
+    return;
+}
+finish([SKResponse json:result.rows.firstObject.values]);
+```
+
+bind strings, numbers, data and `NSNull`. use `?` or consecutive `$1`, `$2`
+parameters. send one statement per call. rows contain native numbers, strings,
+data and `NSNull`. convert binary data before sending json. write sqlite sql
+in migrations and queries. postgres casts, schemas and functions do not carry over.
+
+each connection serializes calls on the calling thread. share one per worker
+and open it after worker startup. run queries on the default request executor
+or a background queue. keep transactions short. file databases use wal and
+foreign keys. sqlite allows one writer at a time across processes. ordinary
+queries have a five second deadline. use `RETURNING` to get inserted ids.
+the driver clears the previous insert id between independent calls. use a
+session or transaction to keep it across statements. connection-wide counters
+such as `total_changes()` span requests. use `result.rowsAffected` for one
+statement. the deadline overload also bounds the
+wait for a lock. long queries check for cancellation during execution.
+
+use `performTransactionWithOptions:deadline:block:error:` with nil options
+for a write transaction. it uses `BEGIN IMMEDIATE`. use the supplied handle
+only inside its block and on the same thread. use `performSavepoint:error:`
+for nested work. a failed statement, exception or NO return rolls back the
+current scope. local settings, read-only transactions, repeatable read and
+automatic retries are unsupported. use postgres for durable jobs.
+
+`serverkit test` uses a fresh in-memory database per environment connection.
+create the test schema in the test itself. to open one explicitly, use
+`[[SQLiteConnection alloc] initWithPath:@":memory:"]`.
+
+`db:schema`, `context --with-db` and the development mcp tool `describe_schema`
+inspect an existing file read-only. mcp requires `--allow-db`. set
+`SERVERKIT_SQLITE_PATH` explicitly outside a generated sqlite project.
+`db:migrate` operates on disk. it applies all pending files in one transaction
+and waits up to 60 seconds for the batch, including lock waits.
+
 ## PostgreSQL Setup
 
 PostgresKit uses PostgreSQL through `libpq`. The project can compile without a
@@ -3101,8 +3178,10 @@ Supported callbacks:
 
 ## SQL Migrations
 
-Migrations are raw SQL files in `Database/Migrations`. ServerKit does not use a
-Rails-style migration DSL.
+migrations are raw sql files in `Database/Migrations`. SQLiteKit and PostgresKit
+provide the tracking table queries through `DBKMigrationStorage`. custom
+drivers must implement that protocol to apply migrations. file loading,
+version checks and checksums are shared.
 
 Example layout:
 
@@ -3127,7 +3206,7 @@ CREATE TABLE IF NOT EXISTS public.posts (
 ```
 
 Do not include `BEGIN`, `COMMIT`, or `ROLLBACK` in migration files. The migrator
-wraps each file in its own transaction.
+uses one transaction per file on postgres and one per pending batch on sqlite.
 
 Run migrations from the app root:
 
@@ -3145,14 +3224,13 @@ serverkit db:migrate
 
 Migration behavior:
 
-- Creates `serverkit.serverkit_schema_migrations` automatically.
+- Creates `serverkit.serverkit_schema_migrations` on postgres or `main.serverkit_schema_migrations` on sqlite.
 - Tracks version, filename, checksum, and applied time.
 - Applies only pending migrations.
 - Rejects duplicate migration versions.
 - Rejects changed migration files after they have been applied.
-- Wraps each migration in a transaction.
 - Uses a non-blocking PostgreSQL advisory lock when supported.
-- Fails cleanly if another process is already running migrations.
+- On sqlite, takes a write lock before reading the migration table.
 
 Run migrations as a setup/deploy step, similar to `rails db:migrate`. They are
 not run automatically for every request.

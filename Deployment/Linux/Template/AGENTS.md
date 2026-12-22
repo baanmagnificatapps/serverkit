@@ -52,6 +52,19 @@ Use `onWorkerStart:` for per-worker connections and other live resources.
 - Preserve ARC and portability to GNUstep on Linux. Check SDK support before
   introducing Apple-specific APIs. Keep optional dependencies explicit.
 
+## Work with SQLite
+
+Use `serverkit docs sqlite` for the connection and transaction APIs.
+The sqlite module uses `Database/app.sqlite3` or `SERVERKIT_SQLITE_PATH`.
+Keep the database and its sidecar files outside git and public directories.
+Bind values with `?` and keep writes short. Use the supplied transaction
+handle inside each block. Tests use a fresh in-memory database by default.
+
+Check the target before running `serverkit db:migrate`. Add numbered SQL
+files under `Database/Migrations` and leave transaction control to the
+migrator. The whole pending batch commits together. Use `serverkit db:schema`
+for read-only inspection. The MCP schema tool requires `--allow-db`.
+
 ## Work with PostgreSQL
 
 For projects with the `postgres` module, use parameterized SQL directly. Bind
