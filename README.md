@@ -36,7 +36,7 @@ on macos, the [installer](install.sh) verifies the sdk checksum, installs the la
 
 on ubuntu, the installer uses `sudo` to add the signed apt repository and install serverkit and its dependencies.
 
-to install a specific version, replace `| bash` with `| bash -s -- --version 0.7.1`.
+to install a specific version, replace `| bash` with `| bash -s -- --version 0.7.2`.
 
 for manual setup, see the instructions for [macos](#install-on-macos) or [ubuntu](#install-on-ubuntu).
 
@@ -73,19 +73,19 @@ serverkit test
 
 run `xcode-select --install` if you need the command line tools. if you use homebrew, run `brew install cmake`.
 
-download `serverkit-0.7.1-macOS-XCFrameworks.zip` and its `.sha256` file from [release 0.7.1](https://github.com/baanmagnificatapps/serverkit/releases/tag/v0.7.1). save both files in `Downloads`. these commands unpack the sdk only if the checksum matches.
+download `serverkit-0.7.2-macOS-XCFrameworks.zip` and its `.sha256` file from [release 0.7.2](https://github.com/baanmagnificatapps/serverkit/releases/tag/v0.7.2). save both files in `Downloads`. these commands unpack the sdk only if the checksum matches.
 
 ```sh
 cd "$HOME/Downloads"
-archive=serverkit-0.7.1-macOS-XCFrameworks.zip
+archive=serverkit-0.7.2-macOS-XCFrameworks.zip
 shasum -a 256 -c "$archive.sha256" &&
-  ditto -x -k "$archive" "$HOME/.local/serverkit/0.7.1"
+  ditto -x -k "$archive" "$HOME/.local/serverkit/0.7.2"
 ```
 
 when the check prints `OK` and the files finish unpacking, add the tools to your path.
 
 ```sh
-export PATH="$HOME/.local/serverkit/0.7.1/serverkit/bin:$PATH"
+export PATH="$HOME/.local/serverkit/0.7.2/serverkit/bin:$PATH"
 ```
 
 if you use zsh, add the same line to `~/.zshrc` for future terminal sessions. the zip also contains [frameworks for xcode](docs/releases.md#macos-13-or-later).

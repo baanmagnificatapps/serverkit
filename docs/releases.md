@@ -16,16 +16,16 @@ for a first app, follow the [macos](../README.md#install-on-macos) or [ubuntu](.
 
 the [signed apt repository](https://serverkit.baanmagnificatapps.com/) has ubuntu 24.04 packages for amd64 and arm64.
 
-to install by hand, download the archive for your system and its `.sha256` file from [github releases](https://github.com/baanmagnificatapps/serverkit/releases/tag/v0.7.1). run the commands below in the directory where you saved both files.
+to install by hand, download the archive for your system and its `.sha256` file from [github releases](https://github.com/baanmagnificatapps/serverkit/releases/tag/v0.7.2). run the commands below in the directory where you saved both files.
 
 ### macos 13 or later
 
 the zip includes static frameworks for apple silicon and intel, the command line tools and the cmake sdk.
 
 ```sh
-archive=serverkit-0.7.1-macOS-XCFrameworks.zip
+archive=serverkit-0.7.2-macOS-XCFrameworks.zip
 shasum -a 256 -c "$archive.sha256" &&
-  ditto -x -k "$archive" "$HOME/.local/serverkit/0.7.1"
+  ditto -x -k "$archive" "$HOME/.local/serverkit/0.7.2"
 ```
 
 to use the frameworks in xcode, open your target’s build settings and build phases.
@@ -47,10 +47,10 @@ to use the frameworks in xcode, open your target’s build settings and build ph
 the sdk targets ubuntu 24.04. install the [gnustep build tools](linux.md) first.
 
 ```sh
-archive=serverkit-0.7.1-Linux-x86_64.tar.gz
+archive=serverkit-0.7.2-Linux-x86_64.tar.gz
 sha256sum -c "$archive.sha256" &&
-  mkdir -p "$HOME/.local/serverkit/0.7.1" &&
-  tar -xzf "$archive" -C "$HOME/.local/serverkit/0.7.1"
+  mkdir -p "$HOME/.local/serverkit/0.7.2" &&
+  tar -xzf "$archive" -C "$HOME/.local/serverkit/0.7.2"
 ```
 
 ### command-line tools for manual archive installs
@@ -58,14 +58,14 @@ sha256sum -c "$archive.sha256" &&
 add the sdk to your path and check its version.
 
 ```sh
-export PATH="$HOME/.local/serverkit/0.7.1/serverkit/bin:$PATH"
+export PATH="$HOME/.local/serverkit/0.7.2/serverkit/bin:$PATH"
 serverkit --version
 ```
 
 keep each sdk in a separate directory. new apps record the exact sdk version in `CMakeLists.txt`. to use a specific release in an older app, replace its `find_package` line with this one.
 
 ```cmake
-find_package(ServerKit 0.7.1 EXACT CONFIG REQUIRED)
+find_package(ServerKit 0.7.2 EXACT CONFIG REQUIRED)
 ```
 
 to upgrade, put the new sdk first on `PATH` and update the version in the app. run `serverkit test` and `serverkit build`, then deploy the new binary. use a published archive or the tagged source if you need to repeat a build. development commits can share a version number.
