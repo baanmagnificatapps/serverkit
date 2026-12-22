@@ -222,7 +222,11 @@ the example prints `sam`. when you [run a sql query](developer_documentation.md#
 
 the [reliability tests](docs/reliability/README.md) check that one request cannot see another request’s credentials, cookies, session data or response body. they also cover timeouts, disconnects, websockets, database rollbacks and shutdown.
 
-the [eight-hour linux test](docs/reliability/2026-12-21/README.md) checked 5,946,175 responses on epoll and libdispatch. all matched. memory use grew by about 17 MiB per server during the last 5½ hours.
+serverkit 0.7.2 fixes memory growth when background jobs finish on linux. in a [test of 64,000 jobs after warm-up](docs/reliability/2026-12-21-x86_64/README.md#http-regression-test), resident memory grew by 176 KiB on epoll, down from 4,504 KiB in 0.7.1. on libdispatch it grew by 332 KiB, down from 5,604 KiB.
+
+the [eight-hour to-do test](docs/reliability/2026-12-21-x86_64/README.md#eight-hour-to-do-test) used epoll, postgresql and https. the clients checked 41,503,033 responses and 3,456,946 background reports. all matched. memory use peaked at 42.03 MiB and grew by 16 KiB over the final two hours.
+
+the [earlier arm64 test](docs/reliability/2026-12-21/README.md) checked 5,946,175 responses on epoll and libdispatch. it used a different workload and ran before the job queue fix.
 
 ## benchmarks
 

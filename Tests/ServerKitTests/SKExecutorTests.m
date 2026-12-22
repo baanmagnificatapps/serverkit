@@ -55,6 +55,27 @@
     XCTAssertEqual(peak, 2, @"Expected exactly 2 concurrent blocks for maxConcurrentRequests = 2");
 }
 
+- (void)testOperationCompletionIsObservableForBothSubmissionPaths {
+    SKOperationQueueExecutor *executor =
+        [[SKOperationQueueExecutor alloc] initWithMaxConcurrentRequests:2];
+    executor.queue.suspended = YES;
+    [executor submit:^{}];
+    XCTAssertTrue([executor trySubmit:^{}]);
+    NSArray<NSOperation *> *operations = executor.queue.operations;
+    XCTAssertEqual(operations.count, (NSUInteger)2);
+    for (NSOperation *operation in operations) {
+        XCTAssertFalse([[operation valueForKey:@"isFinished"] boolValue]);
+        XCTAssertFalse([[operation valueForKey:@"isCancelled"] boolValue]);
+    }
+    executor.queue.suspended = NO;
+    [executor.queue waitUntilAllOperationsAreFinished];
+    for (NSOperation *operation in operations) {
+        XCTAssertTrue(operation.isFinished);
+        XCTAssertTrue([[operation valueForKey:@"isFinished"] boolValue]);
+        XCTAssertFalse([[operation valueForKey:@"isExecuting"] boolValue]);
+    }
+}
+
 - (void)testBoundedSubmissionRejectsWorkInsteadOfGrowingTheQueue {
     SKOperationQueueExecutor *executor =
         [[SKOperationQueueExecutor alloc] initWithMaxConcurrentRequests:1];

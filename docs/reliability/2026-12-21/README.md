@@ -114,3 +114,5 @@ both vm servers measured about 30.5 MiB after idle. the [job samples](jobs.csv) 
 in separate local tests, memory also grew when an http handler sent work directly to gnustep’s `NSOperationQueue`. it changed little when the handler replied immediately or used a global dispatch queue. the queue alone showed little growth without http traffic.
 
 the tests did not identify the cause. the next check is to compare which allocations survive after the queue empties. the job queue implementation stayed in place. the tests found no evidence that a request received another user’s data. the results cover the test app and the workloads described here.
+
+we later [measured allocations on x86_64](../2026-12-21-x86_64/README.md) and tested a fix for the growth in the job queue.

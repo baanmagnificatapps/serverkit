@@ -1,4 +1,5 @@
 #import "SKJobQueue.h"
+#import "SKBlockOperationPrivate.h"
 
 @interface SKJobQueue ()
 @property (nonatomic, strong) NSOperationQueue *queue;
@@ -72,7 +73,7 @@
     [self.stateCondition unlock];
 
     [self logJobID:jobID message:@"enqueued"];
-    [self.queue addOperationWithBlock:^{
+    SKAddBlockOperation(self.queue, ^{
         @try {
             [self performJob:copiedJob jobID:jobID maxRetryAttempts:maxRetryAttempts];
         } @finally {
@@ -81,7 +82,7 @@
             [self.stateCondition broadcast];
             [self.stateCondition unlock];
         }
-    }];
+    });
     return YES;
 }
 

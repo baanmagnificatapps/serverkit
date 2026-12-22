@@ -2,7 +2,7 @@
 
 the tests check that each client gets its own response and that the server releases request data after use. the test program starts a local server, creates test identities and checks every response. it takes a test binary and a transport. it has no option to target a running service.
 
-[results and measurements from 21 december 2026](2026-12-21/README.md)
+[arm64 endurance results](2026-12-21/README.md) · [x86_64 job queue and eight-hour to-do tests](2026-12-21-x86_64/README.md)
 
 ## quick checks
 

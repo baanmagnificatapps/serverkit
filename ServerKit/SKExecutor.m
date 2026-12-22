@@ -1,5 +1,6 @@
 #import "../Platform/SKPlatform.h"
 #import "SKExecutor.h"
+#import "SKBlockOperationPrivate.h"
 
 #include <stdatomic.h>
 
@@ -65,6 +66,18 @@
 @property (nonatomic, assign) NSUInteger boundedOperationCount;
 @end
 
+#if defined(__linux__)
+// GNUstep Base 1.31.1 looks up isFinished via KVC when an operation
+// completes. Its process-wide lookup cache grows with repeated jobs.
+// Read the same property directly and keep the normal KVO notifications.
+@implementation SKBlockOperation
+- (id)valueForKey:(NSString *)key {
+    if ([key isEqualToString:@"isFinished"]) return @(self.isFinished);
+    return [super valueForKey:key];
+}
+@end
+#endif
+
 @implementation SKOperationQueueExecutor
 
 - (instancetype)init {
@@ -91,7 +104,7 @@
 }
 
 - (void)submit:(void (^)(void))work {
-    [self.queue addOperationWithBlock:work];
+    SKAddBlockOperation(self.queue, work);
 }
 
 - (BOOL)trySubmit:(void (^)(void))work {
@@ -104,7 +117,7 @@
     self.boundedOperationCount += 1;
     [self.capacityLock unlock];
 
-    [self.queue addOperationWithBlock:^{
+    SKAddBlockOperation(self.queue, ^{
         @try {
             work();
         } @finally {
@@ -112,7 +125,7 @@
             self.boundedOperationCount -= 1;
             [self.capacityLock unlock];
         }
-    }];
+    });
     return YES;
 }
 
