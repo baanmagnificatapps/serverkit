@@ -21,6 +21,7 @@
         _statusCode = response.statusCode;
         _headers = [response.headers copy];
         _setCookieHeaderValues = [response.setCookieHeaderValues copy];
+        _stream = response.stream;
         _body = [response.body copy];
         _bodyString = [[NSString alloc] initWithData:_body encoding:NSUTF8StringEncoding] ?: @"";
         if (_body.length > 0) {

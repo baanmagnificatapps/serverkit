@@ -5,6 +5,7 @@
 #import "SKApplication.h"
 
 #import "SKRouter.h"
+#import "SKContent.h"
 #import "ServerKitHTTP/SKHTTPRequest+Internal.h"
 #import "SKRoute+Internal.h"
 #import "SKErrorHandler.h"
@@ -724,6 +725,19 @@ static NSString *SKClientAddress(const SKRequestOrigin *origin, NSDictionary *he
         return 0;
     }
     NSArray *args = NSProcessInfo.processInfo.arguments;
+    if (args.count > 1 && [args[1] isEqual:@"openapi"]) {
+        @try {
+            NSDictionary *document = [self openAPIDocumentWithTitle:@"ServerKit API" version:@"1.0.0"];
+            NSJSONWritingOptions options = SKJSONWritingSortedKeys;
+            if (args.count == 2) options |= NSJSONWritingPrettyPrinted;
+            NSData *data = SKJSONDataWithObject(document, options, NULL);
+            if (!data || fwrite(data.bytes, 1, data.length, stdout) != data.length) return 1;
+            return putchar('\n') == EOF ? 1 : 0;
+        } @catch (NSException *exception) {
+            NSLog(@"Cannot export OpenAPI: %@", exception.reason);
+            return 1;
+        }
+    }
     if (args.count > 1 && [args[1] isEqual:@"routes"]) {
         if (args.count == 3 && [args[2] isEqual:@"--json"]) {
             NSArray *routes = SKDescribeRoutes(self.router.registeredRoutes, self.webSocketRouter.registeredRoutes,
@@ -867,6 +881,46 @@ streamHandler:(SKStreamingRouteHandler)handler {
     if (args.count != 3 || ![args[1] isEqual:@"routes"] || ![args[2] isEqual:@"--json"]) return;
     if (!self.toolInspectors) self.toolInspectors = [NSMutableArray array];
     [self.toolInspectors addObject:[inspector copy]];
+}
+
+- (NSDictionary *)openAPIDocumentWithTitle:(NSString *)title version:(NSString *)version {
+    return SKOpenAPIDocument(self.router.registeredRoutes, title, version);
+}
+
+- (SKRoute *)describeMethod:(NSString *)method
+                       path:(NSString *)path
+                    summary:(NSString *)summary
+                    request:(Class<SKContent>)request
+                   response:(Class<SKContent>)response
+                     status:(NSInteger)status
+                contentType:(NSString *)contentType {
+    [self assertNotStartedForMutation:@"Describe routes before the server starts."];
+    for (SKRoute *route in self.router.registeredRoutes) {
+        if (![route.method isEqual:method.uppercaseString] || ![route.pathPattern isEqual:path]) continue;
+        if (route.contract || !summary.length || status < 200 || status > 599 ||
+            (request && route.bodyMode == SKRouteBodyModeStreaming) ||
+            ((response || contentType) && (sk_no_body((int)status) || [route.method isEqual:@"HEAD"])) ||
+            (contentType && !contentType.length) ||
+            (response && contentType && ![contentType isEqual:@"application/json"])) {
+            [NSException raise:NSInvalidArgumentException format:@"Invalid or duplicate contract for %@ %@", method, path];
+        }
+        NSMutableDictionary *result = [@{@"description": @(sk_reason((int)status))} mutableCopy];
+        if (response || contentType) {
+            NSDictionary *schema = response ? SKJSONSchemaForContentClass(response)
+                : ([contentType isEqual:@"application/json"] ? @{} : @{@"type": @"string"});
+            result[@"content"] = @{(contentType ?: @"application/json"): @{@"schema": schema}};
+        }
+        NSMutableDictionary *operation = [@{@"summary": [summary copy],
+                                            @"responses": @{@(status).stringValue: [result copy]}} mutableCopy];
+        if (request) {
+            operation[@"requestBody"] = @{@"required": @YES, @"content": @{
+                @"application/json": @{@"schema": SKJSONSchemaForContentClass(request)}}};
+        }
+        route.contract = operation;
+        return route;
+    }
+    [NSException raise:NSInvalidArgumentException format:@"No registered route for %@ %@", method, path];
+    return nil;
 }
 
 - (NSString *)routeListing {
@@ -2354,6 +2408,10 @@ didReceiveWebSocketUpgrade:(SKHTTPRequest *)HTTPRequest
         headers[@"Content-Type"] = response.contentType;
     }
     @try {
+        if (response.stream) {
+            return [[SKHTTPResponse alloc] initWithStatusCode:response.statusCode headers:headers
+                                       setCookieHeaderValues:response.setCookieHeaderValues stream:response.stream];
+        }
         return [[SKHTTPResponse alloc] initWithStatusCode:response.statusCode
                                                  headers:headers
                                    setCookieHeaderValues:response.setCookieHeaderValues

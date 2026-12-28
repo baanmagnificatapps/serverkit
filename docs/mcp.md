@@ -30,6 +30,10 @@ clients that cannot display a component can still call the tool and read its tex
 
 ## define tools
 
+to reuse a registered route’s request and response schemas, see
+[api contracts](../developer_documentation.md#api-contracts). the tool needs
+an explicit handler and registration.
+
 this example looks up an order by id. it checks for a signed-in user and returns a sample status. replace the sample result with a query that checks the user’s access to the order.
 
 ```objc
@@ -96,7 +100,7 @@ the server lists tools in name order and rejects duplicate names. it checks inpu
 
 - `type`, `enum`, `const` and `required`
 - `properties`, `additionalProperties` and `items`
-- size limits for strings, arrays and objects, numeric limits and `pattern`
+- size limits for strings, arrays and objects, numeric limits, `pattern` and `format: date-time`
 - `allOf`, `anyOf`, `oneOf` and `not`
 
 common annotations are allowed. the server rejects a malformed schema or an unsupported validation rule when it creates the tool. the handler still has to check permissions and apply the app’s rules.

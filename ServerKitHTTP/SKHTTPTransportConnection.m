@@ -1,4 +1,5 @@
 #include "ServerKitCore/output.h"
+#include "ServerKitCore/http.h"
 #include "ServerKitCore/connection.h"
 #include "ServerKitCore/websocket.h"
 #import "Platform/SKBridge.h"
@@ -102,6 +103,11 @@ static const NSTimeInterval SKHTTPShutdownLingerTimeout = 0.2;
 @property (nonatomic, strong, nullable) SKHTTPRequest *requestHead;
 @property (nonatomic, assign) NSUInteger reservedRequestBodyBytes;
 @property (nonatomic, assign) NSUInteger reservedResponseBytes;
+
+// Streaming response state, confined to the connection loop.
+@property (nonatomic, strong, nullable) SKHTTPResponseStream *responseStream;
+@property (nonatomic, SK_DISPATCH_PROPERTY, nullable) dispatch_queue_t producerQueue;
+@property (nonatomic, assign) BOOL sentLastChunk;
 
 // Streaming upload state.
 @property (nonatomic, strong, nullable) id<SKHTTPRequestBodyReceiver> receiver;
@@ -380,6 +386,7 @@ void SKHTTPConnectionReady(void *context, unsigned ready) {
 }
 
 - (void)releaseHTTPReservations {
+    [self finishResponseStream:NO];
     SKHTTPTransportServer *server = self.server;
     if (self.reservedRequestBodyBytes > 0) [server releaseRequestBodyBytes:self.reservedRequestBodyBytes];
     self.reservedRequestBodyBytes = 0;
@@ -822,6 +829,17 @@ void SKHTTPConnectionReady(void *context, unsigned ready) {
         return;
     }
     SKHTTPResponse *response = candidate ?: [SKHTTPResponse text:@"Internal Server Error" statusCode:500];
+    if (response.stream) {
+        self.responseStream = response.stream;
+        self.producerQueue = dispatch_queue_create("com.serverkit.http.producer", DISPATCH_QUEUE_SERIAL);
+        self.sentLastChunk = NO;
+        if (self.requestHead.HTTPMinorVersion != 1) {
+            [self finishResponseStream:NO];
+            response = [SKHTTPResponse text:@"HTTP/1.1 required for streaming" statusCode:505];
+        } else if ([self.requestHead.method isEqual:@"HEAD"] || sk_no_body((int)response.statusCode)) {
+            [self finishResponseStream:NO];
+        }
+    }
     // Request-side state is finished once a response is chosen.
     if (self.reservedRequestBodyBytes > 0) [server releaseRequestBodyBytes:self.reservedRequestBodyBytes];
     self.reservedRequestBodyBytes = 0;
@@ -863,6 +881,7 @@ void SKHTTPConnectionReady(void *context, unsigned ready) {
             break;
         }
         [server logEvent:@"http_response_rejected" fields:@{ @"reason": @"aggregate_response_limit" }];
+        [self finishResponseStream:NO];
         head = nil;
         keepAlive = NO;
         _flow.close_after = YES;
@@ -894,6 +913,80 @@ void SKHTTPConnectionReady(void *context, unsigned ready) {
         if (![self enqueueData:transmitted kind:SK_OUT_HTTP webSocketBytes:0]) return;
     }
     [self flushOutput];
+}
+
+- (void)finishResponseStream:(BOOL)finished {
+    if (!_responseStream) return;
+    void (^close)(BOOL) = _responseStream.onClose;
+    _responseStream = nil;
+    if (close) dispatch_async(_producerQueue, ^{
+        @autoreleasepool {
+            @try { close(finished); }
+            @catch (__unused NSException *exception) { NSLog(@"ServerKitHTTP event=stream_close_callback_failed"); }
+        }
+    });
+    SKDispatchRelease(_producerQueue);
+    _producerQueue = NULL;
+}
+
+// Exactly one outstanding pull. Reserve before copying mutable input or
+// queuing bytes, including when a completion arrives on a foreign thread.
+- (void)requestResponseChunk {
+    __weak SKHTTPTransportServer *weakServer = self.server;
+    uint64_t token = [self.server nextToken];
+    _flow.pending = token;
+    _flow.deadlines[SKHTTPDeadlineWrite] = sk_now() + _flow.config.write;
+    [self rearmTimer];
+    __weak typeof(self) weakSelf = self;
+    SKQueueCapture queue = SKCaptureConnection(self);
+    SKHTTPChunkProducer producer = self.responseStream.nextChunk;
+    NSObject *gate = [NSObject new];
+    __block BOOL completed = NO;
+    SKHTTPChunkCompletion send = ^(NSData *data, NSError *error) {
+        @synchronized (gate) {
+            if (completed) return;
+            completed = YES;
+        }
+        SKHTTPTransportServer *server = weakServer;
+        if (!server || !weakSelf) return;
+        BOOL valid = !error && (!data || [data isKindOfClass:NSData.class]);
+        NSUInteger size = valid ? data.length : 0;
+        valid = valid && (!data || (size && size <= 1024 * 1024));
+        char prefix[32];
+        int length = snprintf(prefix, sizeof(prefix), "%lx\r\n", (unsigned long)size);
+        NSUInteger charge = valid ? size + length + 2 : 0;
+        NSMutableData *frame = nil;
+        if (valid && [server reserveResponseBytes:charge]) {
+            frame = [NSMutableData dataWithCapacity:charge];
+            [frame appendBytes:prefix length:length];
+            if (data) [frame appendData:data];
+            [frame appendBytes:"\r\n" length:2];
+        }
+        SKSubmit(queue, ^{
+            SKHTTPTransportConnection *connection = weakSelf;
+            if (!connection || !sk_complete_callback(&connection->_flow, SKHTTPConnectionPhaseResponding, token)) {
+                if (frame) [server releaseResponseBytes:charge];
+                return;
+            }
+            if (!frame) {
+                [connection closeNow];
+                return;
+            }
+            connection.reservedResponseBytes = charge;
+            connection.sentLastChunk = !size;
+            connection->_flow.deadlines[SKHTTPDeadlineWrite] = sk_now() + connection->_flow.config.write;
+            [connection rearmTimer];
+            if ([connection enqueueData:frame kind:SK_OUT_HTTP webSocketBytes:0]) [connection flushOutput];
+        });
+    };
+    dispatch_async(_producerQueue, ^{
+        @autoreleasepool {
+            @try { producer(send); }
+            @catch (__unused NSException *exception) {
+                send(nil, [NSError errorWithDomain:@"ServerKitHTTP" code:500 userInfo:nil]);
+            }
+        }
+    });
 }
 
 - (void)responseDidFinish {
@@ -968,6 +1061,16 @@ static void SKReleaseOutput(void *ctx, void *owner, sk_output_kind kind, size_t 
 - (void)outputDidDrain {
     switch (_flow.phase) {
         case SKHTTPConnectionPhaseResponding:
+            if (self.responseStream) {
+                if (_flow.pending) return;
+                if (!self.sentLastChunk) {
+                    [self.server releaseResponseBytes:self.reservedResponseBytes];
+                    self.reservedResponseBytes = 0;
+                    [self requestResponseChunk];
+                    return;
+                }
+                [self finishResponseStream:YES];
+            }
             [self responseDidFinish];
             break;
         case SKHTTPConnectionPhaseWebSocket:

@@ -14,7 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
                                  requestMethod:(NSString *)requestMethod;
 
 /// Encodes the status line and header fields. The transport owns framing:
-/// Content-Length, Connection, and Keep-Alive are always generated here.
+/// Content-Length or chunked encoding, Connection, and Keep-Alive are generated here.
 + (NSData *)headForResponse:(SKHTTPResponse *)response
               requestMethod:(NSString *)requestMethod
                   keepAlive:(BOOL)keepAlive

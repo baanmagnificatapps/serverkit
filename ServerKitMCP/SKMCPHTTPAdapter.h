@@ -1,10 +1,18 @@
 #import <Foundation/Foundation.h>
 #import <ServerKit/SKRouteBuilder.h>
+#import <MCPKit/MCPTool.h>
+
+@class SKRoute;
 
 @class MCPServer;
 @class SKRequest;
 
 NS_ASSUME_NONNULL_BEGIN
+
+/// Build a tool from a described route. Registration and authorization are
+/// explicit. The supplied handler receives path and body objects where
+/// declared. It never dispatches HTTP or inherits the route's middleware.
+FOUNDATION_EXPORT MCPTool *SKMCPToolForRoute(SKRoute *route, NSString *name, MCPToolHandler handler);
 
 typedef NSDictionary<NSString *, id> * _Nullable (^SKMCPContextProvider)(SKRequest *request);
 

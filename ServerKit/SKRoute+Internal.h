@@ -4,7 +4,10 @@ typedef void (^SKPathCapture)(NSString *path, const char *bytes, NSMutableDictio
 
 typedef NSDictionary *(^SKRequestPathCapture)(NSString *path);
 
+NSDictionary *SKOpenAPIDocument(NSArray<SKRoute *> *routes, NSString *title, NSString *version);
+
 @interface SKRoute ()
+@property (nonatomic, copy, readwrite) NSDictionary *contract;
 @property (nonatomic, copy) SKRequestPathCapture requestPathCapture;
 @property (nonatomic, copy) SKPathCapture pathCapture;
 @property (nonatomic, copy) NSArray<NSString *> *patternSegments;

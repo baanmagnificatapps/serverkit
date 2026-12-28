@@ -181,19 +181,9 @@ static BOOL SKContentNumberIsBoolean(NSNumber *number);
     return [self decodeContentClass:contentClass object:JSONObject path:@"$" depth:0 error:error];
 }
 
-- (id)decodeContentClass:(Class)contentClass
-                   object:(NSDictionary<NSString *, id> *)object
-                     path:(NSString *)path
-                    depth:(NSUInteger)depth
-                    error:(NSError **)error {
-    if (depth > self.maximumNestingDepth) {
-        [self failWithCode:SKContentErrorLimitExceeded
-                      path:path
-               description:@"JSON content exceeds the maximum nesting depth."
-                     error:error];
-        return nil;
-    }
-
+- (NSDictionary<NSString *, SKContentField *> *)validatedFieldsForClass:(Class)contentClass
+                                                                  path:(NSString *)path
+                                                                 error:(NSError **)error {
     NSDictionary<NSString *, SKContentField *> *fields = nil;
     @try {
         fields = [contentClass contentFields];
@@ -237,6 +227,25 @@ static BOOL SKContentNumberIsBoolean(NSNumber *number);
             return nil;
         }
     }
+
+    return fields;
+}
+
+- (id)decodeContentClass:(Class)contentClass
+                   object:(NSDictionary<NSString *, id> *)object
+                     path:(NSString *)path
+                    depth:(NSUInteger)depth
+                    error:(NSError **)error {
+    if (depth > self.maximumNestingDepth) {
+        [self failWithCode:SKContentErrorLimitExceeded
+                      path:path
+               description:@"JSON content exceeds the maximum nesting depth."
+                     error:error];
+        return nil;
+    }
+
+    NSDictionary *fields = [self validatedFieldsForClass:contentClass path:path error:error];
+    if (!fields) return nil;
 
     BOOL rejectsUnknownFields = YES;
     if ([contentClass respondsToSelector:@selector(rejectsUnknownContentFields)]) {
@@ -532,4 +541,52 @@ static BOOL SKContentPropertyNameIsValid(NSString *name) {
 
 static BOOL SKContentNumberIsBoolean(NSNumber *number) {
     return SKNumberIsBoolean(number);
+}
+
+static NSDictionary *SKObjectSchema(Class<SKContent> cls, SKContentDecoder *decoder,
+                                    NSMutableSet *ancestors, NSUInteger depth);
+
+static NSDictionary *SKFieldSchema(SKContentField *field, SKContentDecoder *decoder,
+                                   NSMutableSet *ancestors, NSUInteger depth) {
+    if (depth > decoder.maximumNestingDepth)
+        [NSException raise:NSInvalidArgumentException format:@"Content schema exceeds decoder depth."];
+    switch (field.kind) {
+        case SKContentFieldKindString: return @{@"type": @"string"};
+        case SKContentFieldKindNumber: return @{@"type": @"number"};
+        case SKContentFieldKindBoolean: return @{@"type": @"boolean"};
+        case SKContentFieldKindISO8601Date: return @{@"type": @"string", @"format": @"date-time"};
+        case SKContentFieldKindObject: return SKObjectSchema(field.contentClass, decoder, ancestors, depth);
+        case SKContentFieldKindArray:
+            return @{@"type": @"array", @"maxItems": @(decoder.maximumArrayElements),
+                     @"items": SKFieldSchema(field.elementField, decoder, ancestors, depth + 1)};
+    }
+}
+
+static NSDictionary *SKObjectSchema(Class<SKContent> cls, SKContentDecoder *decoder,
+                                    NSMutableSet *ancestors, NSUInteger depth) {
+    if (![cls conformsToProtocol:@protocol(SKContent)] || [ancestors containsObject:cls])
+        [NSException raise:NSInvalidArgumentException format:@"Invalid or recursive content class %@", cls];
+    [ancestors addObject:cls];
+    NSError *error = nil;
+    NSDictionary *fields = [decoder validatedFieldsForClass:cls path:@"$" error:&error];
+    if (!fields) [NSException raise:NSInvalidArgumentException format:@"%@", error.localizedDescription];
+    NSMutableDictionary *properties = [NSMutableDictionary dictionary];
+    NSMutableArray *required = [NSMutableArray array];
+    for (NSString *key in [fields.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+        SKContentField *field = fields[key];
+        NSDictionary *schema = SKFieldSchema(field, decoder, ancestors, depth + 1);
+        if (field.isRequired) [required addObject:key];
+        else schema = @{@"anyOf": @[schema, @{@"type": @"null"}]};
+        properties[key] = schema;
+    }
+    [ancestors removeObject:cls];
+    BOOL extra = [cls respondsToSelector:@selector(rejectsUnknownContentFields)] && ![cls rejectsUnknownContentFields];
+    NSMutableDictionary *schema = [@{@"type": @"object", @"properties": [properties copy],
+                                     @"additionalProperties": @(extra)} mutableCopy];
+    if (required.count) schema[@"required"] = [required copy];
+    return [schema copy];
+}
+
+NSDictionary *SKJSONSchemaForContentClass(Class<SKContent> contentClass) {
+    return SKObjectSchema(contentClass, [SKContentDecoder new], [NSMutableSet set], 0);
 }

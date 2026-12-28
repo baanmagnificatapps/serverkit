@@ -235,6 +235,16 @@ static BOOL MCPValidateSchemaValue(id value,
             *failure = [NSString stringWithFormat:@"%@ is too long.", path];
             return NO;
         }
+        if ([schema[@"format"] isEqual:@"date-time"]) {
+            NSISO8601DateFormatter *formatter = [NSISO8601DateFormatter new];
+            formatter.formatOptions = NSISO8601DateFormatWithInternetDateTime | NSISO8601DateFormatWithFractionalSeconds;
+            NSDate *date = [formatter dateFromString:value];
+            formatter.formatOptions = NSISO8601DateFormatWithInternetDateTime;
+            if (!date && ![formatter dateFromString:value]) {
+                *failure = [NSString stringWithFormat:@"%@ must be an ISO 8601 date-time.", path];
+                return NO;
+            }
+        }
         NSString *pattern = schema[@"pattern"];
         if (pattern != nil) {
             NSRegularExpression *expression =

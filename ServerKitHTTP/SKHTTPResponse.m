@@ -3,7 +3,29 @@
 static BOOL SKHTTPHeaderNameIsValid(NSString *name);
 static BOOL SKHTTPHeaderValueIsValid(NSString *value);
 
+@implementation SKHTTPResponseStream
+
+- (instancetype)initWithNextChunk:(SKHTTPChunkProducer)nextChunk onClose:(void (^)(BOOL))onClose {
+    if (!nextChunk) [NSException raise:NSInvalidArgumentException format:@"Missing chunk producer."];
+    if ((self = [super init])) {
+        _nextChunk = [nextChunk copy];
+        _onClose = [onClose copy];
+    }
+    return self;
+}
+@end
+
 @implementation SKHTTPResponse
+
+- (instancetype)initWithStatusCode:(NSInteger)statusCode
+                            headers:(NSDictionary<NSString *, NSString *> *)headers
+              setCookieHeaderValues:(NSArray<NSString *> *)setCookieHeaderValues
+                             stream:(SKHTTPResponseStream *)stream {
+    self = [self initWithStatusCode:statusCode headers:headers
+             setCookieHeaderValues:setCookieHeaderValues body:NSData.data];
+    if (self) _stream = stream;
+    return self;
+}
 
 - (instancetype)initWithStatusCode:(NSInteger)statusCode
                             headers:(NSDictionary<NSString *, NSString *> *)headers

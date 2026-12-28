@@ -56,17 +56,53 @@ static NSString *SKLogEscapedResponseValue(NSString *value);
                   setCookieHeaderValues:@[]];
 }
 
++ (instancetype)streamWithStatus:(NSInteger)status
+                     contentType:(NSString *)contentType
+                         headers:(NSDictionary<NSString *, NSString *> *)headers
+                       nextChunk:(SKHTTPChunkProducer)nextChunk
+                         onClose:(void (^)(BOOL))onClose {
+    if (status < 200 || status > 599 || status == 204 || status == 205 || status == 304)
+        [NSException raise:NSInvalidArgumentException format:@"This status cannot stream a body."];
+    SKResponse *response = [self responseWithStatus:status body:NSData.data contentType:contentType headers:headers];
+    response->_stream = [[SKHTTPResponseStream alloc] initWithNextChunk:nextChunk onClose:onClose];
+    return response;
+}
+
++ (instancetype)eventStreamWithNextChunk:(SKHTTPChunkProducer)nextChunk onClose:(void (^)(BOOL))onClose {
+    return [self streamWithStatus:200 contentType:@"text/event-stream; charset=utf-8"
+                          headers:@{@"Cache-Control": @"no-cache, no-transform", @"X-Accel-Buffering": @"no"}
+                        nextChunk:nextChunk onClose:onClose];
+}
+
++ (NSData *)eventWithData:(NSString *)data name:(NSString *)name identifier:(NSString *)identifier {
+    if (!data || (name && SKHeaderValueContainsNewline(name)) ||
+        (identifier && SKHeaderValueContainsNewline(identifier)) ||
+        (identifier && [identifier rangeOfString:@"\0"].location != NSNotFound))
+        [NSException raise:NSInvalidArgumentException format:@"Invalid SSE field."];
+    NSMutableString *event = [NSMutableString string];
+    if (identifier) [event appendFormat:@"id: %@\n", identifier];
+    if (name) [event appendFormat:@"event: %@\n", name];
+    NSString *lines = [[data stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"]
+                        stringByReplacingOccurrencesOfString:@"\r" withString:@"\n"];
+    for (NSString *line in [lines componentsSeparatedByString:@"\n"])
+        [event appendFormat:@"data: %@\n", line];
+    [event appendString:@"\n"];
+    return [event dataUsingEncoding:NSUTF8StringEncoding];
+}
+
 - (instancetype)responseBySettingCookie:(SKCookie *)cookie {
     if (cookie == nil) {
         [NSException raise:NSInvalidArgumentException format:@"Cookie cannot be nil."];
     }
     NSMutableArray<NSString *> *values = [self.setCookieHeaderValues mutableCopy];
     [values addObject:cookie.serializedHeaderValue];
-    return [[SKResponse alloc] initWithStatus:self.statusCode
-                                         body:self.body
-                                  contentType:self.contentType
-                                      headers:self.headers
-                        setCookieHeaderValues:values];
+    SKResponse *copy = [[SKResponse alloc] initWithStatus:self.statusCode
+                                                     body:self.body
+                                              contentType:self.contentType
+                                                  headers:self.headers
+                                    setCookieHeaderValues:values];
+    copy->_stream = self.stream;
+    return copy;
 }
 
 - (instancetype)responseByDeletingCookieNamed:(NSString *)name {
@@ -198,7 +234,7 @@ static BOOL SKHeaderValueContainsNewline(NSString *value) {
 }
 
 static BOOL SKHeaderNameIsReserved(NSString *name) {
-    NSArray<NSString *> *reserved = @[ @"connection", @"content-length", @"content-type", @"set-cookie" ];
+    NSArray<NSString *> *reserved = @[ @"connection", @"content-length", @"content-type", @"set-cookie", @"transfer-encoding" ];
     return [reserved containsObject:name.lowercaseString];
 }
 

@@ -68,6 +68,40 @@ int main(int argc, const char **argv) {
             c.requestBodyTimeout = 1;
             c.requestTimeout = 2;
         }
+        // Hold the second event until another request confirms the first arrived.
+        NSObject *gate = [NSObject new];
+        __block SKHTTPChunkCompletion pending = nil;
+        __block NSString *outcome = @"pending";
+        [app get:@"/events/:mode" asyncHandler:^(SKRequest *r, SKRouteCompletion done) {
+            NSString *mode = r.params[@"mode"];
+            @synchronized (gate) { outcome = @"pending"; }
+            __block NSUInteger index = 0;
+            SKResponse *stream = [SKResponse eventStreamWithNextChunk:^(SKHTTPChunkCompletion send) {
+                if ([mode isEqual:@"stall"]) return;
+                if ([mode isEqual:@"large"]) {
+                    send([NSMutableData dataWithLength:1024 * 1024 + 1], nil);
+                    return;
+                }
+                if (index++ == 0) {
+                    send([SKResponse eventWithData:@"a\r\nb\rc" name:@"step" identifier:@"1"], nil);
+                    send(nil, nil); // Duplicate completion must not end the response.
+                } else if (index == 2) {
+                    @synchronized (gate) { pending = [send copy]; }
+                } else send(nil, nil);
+            } onClose:^(BOOL finished) {
+                @synchronized (gate) { outcome = finished ? @"finished" : @"aborted"; }
+            }];
+            done([stream responseBySettingCookie:[SKCookie cookieWithName:@"events" value:@"yes"]]);
+        }];
+        [app get:@"/advance" asyncHandler:^(SKRequest *r, SKRouteCompletion done) {
+            @synchronized (gate) {
+                if (pending) {
+                    pending([SKResponse eventWithData:@"end" name:nil identifier:nil], nil);
+                    pending = nil;
+                    done([SKResponse text:@"sent"]);
+                } else done([SKResponse text:outcome]);
+            }
+        }];
         [app get:@"/" asyncHandler:^(SKRequest *r, SKRouteCompletion done) {
             done([SKResponse text:@"Hello, World!"]);
         }];

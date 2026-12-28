@@ -96,6 +96,7 @@ serverkit docs
 serverkit docs routing
 serverkit docs sql --json
 serverkit routes --json
+serverkit openapi --json
 serverkit context --json
 serverkit db:schema --json
 serverkit context --with-db --json
@@ -1372,6 +1373,65 @@ Useful request properties:
 arbitrary Objective-C code, so long-running handlers should check
 `request.expired` or pass `request.deadline` to database calls.
 
+## API contracts
+
+Run `serverkit openapi > openapi.json` in a trusted app to export OpenAPI 3.1.
+Use `--json` for compact output. Both forms sort keys. Like `routes`, this
+builds the app and runs registration code without starting a listener.
+For a custom title and version use `[app openAPIDocumentWithTitle:@"Posts" version:@"2"]`.
+
+The exporter reads the registered HTTP methods and paths. It turns
+`/teams/:id/posts` into `/teams/{id}/posts`, with a required string parameter.
+Use consistent parameter names across methods. Ambiguous paths raise an
+exception. WebSocket upgrades and `OPTIONS *` are omitted. Raw upload routes
+declare an octet-stream request. Other routes start with an unspecified
+response and no inferred JSON bodies.
+
+After registering a route, describe its request and one response using
+`SKContent` classes. For example, given an existing POST route and two
+content classes, add this before `[app run]`.
+
+```objc
+SKRoute *create = [app describeMethod:@"POST" path:@"/teams/:id/posts"
+                              summary:@"Create a post in a team"
+                              request:CreatePostContent.class
+                             response:PostResultContent.class
+                               status:201 contentType:nil];
+```
+
+A typed response defaults to `application/json`. For a bodyless response
+use `response:nil status:204 contentType:nil`. For an event stream use
+`response:nil status:200 contentType:@"text/event-stream"`. Declarations
+also appear under `contract` in `serverkit routes --json` and
+`serverkit context --json`. They document the handler. Keep decoding requests
+and constructing responses in the handler. Query fields, error variants
+and authentication requirements are outside the generated contract.
+
+Use `SKJSONSchemaForContentClass(CreatePostContent.class)` to get the JSON
+Schema dictionary directly. It uses JSON keys, nested objects and arrays,
+required fields, date-time formats and the class's unknown-field policy.
+Optional fields accept null. Array elements never accept null. Inline
+schemas reject cycles and unsupported nesting. The decoder also applies
+runtime limits such as UTF-16 string length.
+
+With `ServerKitMCP`, you can register a tool for a selected JSON operation.
+Supply a separate handler that checks the MCP caller's permissions and
+calls the same application service. For example, given an `MCPToolHandler`
+called `createPostHandler` and an `MCPServer` called `mcp`, register the tool
+as follows.
+
+```objc
+MCPTool *tool = SKMCPToolForRoute(create, @"create_post", createPostHandler);
+NSError *error = nil;
+if (![mcp registerTool:tool error:&error]) NSLog(@"%@", error.localizedDescription);
+```
+
+The handler receives `arguments[@"path"][@"id"]` and `arguments[@"body"]`.
+The tool schema requires each declared group and omits absent groups.
+Return structured content matching the declared JSON response. The handler
+runs under MCP authorization and does not invoke HTTP route middleware.
+Exporting a contract alone never registers a tool.
+
 ## Asynchronous Routes
 
 Use synchronous handlers for short CPU work that can return a response
@@ -1634,8 +1694,8 @@ but unauthorized body bytes are not delivered to the application receiver.
 
 Streaming upload v1 intentionally does not include multipart parsing,
 resumable uploads, media conversion, automatic spooling, HTTP chunked request
-bodies, or streaming responses. Large encrypted video download and range
-support require a separate response-streaming implementation.
+bodies, or range handling. See [Streaming responses](#streaming-responses)
+for sending a response in chunks.
 
 ## WebSockets
 
@@ -2073,6 +2133,50 @@ return [SKResponse html:html
 ```
 
 Do not set framing headers such as `Content-Length` or `Connection` manually.
+
+## Streaming responses
+
+Return a stream from an ordinary async route. This example sends two
+server-sent events and ends the response. Try `curl -N http://127.0.0.1:3000/events`.
+
+```objc
+[app get:@"/events" asyncHandler:^(SKRequest *request, SKRouteCompletion finish) {
+    __block NSUInteger index = 0;
+    NSArray *messages = @[@"started", @"finished"];
+    finish([SKResponse eventStreamWithNextChunk:^(SKHTTPChunkCompletion send) {
+        if (index == messages.count) {
+            send(nil, nil);
+            return;
+        }
+        NSString *message = messages[index++];
+        send([SKResponse eventWithData:message name:@"progress"
+                            identifier:@(index).stringValue], nil);
+    } onClose:^(BOOL finished) {
+        NSLog(@"Stream %@", finished ? @"finished" : @"aborted");
+    }]);
+}];
+```
+
+For binary or text chunks use
+`[SKResponse streamWithStatus:200 contentType:@"application/octet-stream" headers:@{} nextChunk:producer onClose:cleanup]`.
+The transport sends the headers first, then asks for one chunk at a time
+on a serial queue. It asks again only after the previous chunk drains.
+Call `send` once per pull, immediately or asynchronously. Return promptly
+and keep application queues bounded. The in-process test response exposes
+`stream.nextChunk` so tests can drive the producer directly.
+
+- Send 1 byte to 1 MiB per chunk. Framing and data count toward
+  `maxAggregateResponseBytes`. Send `nil, nil` to finish normally or
+  `nil, error` to abort. Invalid chunks and exhausted capacity abort the
+  connection because headers have already been sent.
+- Each pull and each write has its own `requestTimeout` window. For quiet
+  event streams send a comment heartbeat before that deadline. Stop
+  subscriptions in `onClose`. A successful close means the transport wrote
+  the final chunk. It does not acknowledge receipt by the peer.
+- HTTP/1.1 uses chunked encoding. HTTP/1.0 receives 505. HEAD skips the
+  producer. SSE sets UTF-8, cache and nginx buffering headers. Event IDs
+  are optional. Read `Last-Event-ID` in your route and implement replay
+  from your own event store when needed.
 
 ## Cookies and encrypted sessions
 

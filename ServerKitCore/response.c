@@ -107,6 +107,11 @@ bool sk_end_headers(sk_buffer *out) { return add(out, "\r\n"); }
 
 bool sk_response_head(sk_buffer *out, int status, size_t length, bool has_type, bool keep_alive,
                       size_t timeout, size_t remaining) {
+    return sk_response_head_framed(out, status, length, has_type, keep_alive, timeout, remaining, false);
+}
+
+bool sk_response_head_framed(sk_buffer *out, int status, size_t length, bool has_type, bool keep_alive,
+                             size_t timeout, size_t remaining, bool chunked) {
     static const char *const days[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
     static const char *const months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
                                          "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
@@ -120,7 +125,9 @@ bool sk_response_head(sk_buffer *out, int status, size_t length, bool has_type, 
     if (n < 0 || (size_t)n >= sizeof(buf) || !add(out, buf)) return false;
     if (sk_no_body(status)) length = 0;
     if (length && !has_type && !add(out, "Content-Type: application/octet-stream\r\n")) return false;
-    if (!sk_no_body(status) || status == 205) {
+    if (chunked && !sk_no_body(status)) {
+        if (!add(out, "Transfer-Encoding: chunked\r\n")) return false;
+    } else if (!sk_no_body(status) || status == 205) {
         snprintf(buf, sizeof(buf), "Content-Length: %zu\r\n", length);
         if (!add(out, buf)) return false;
     }

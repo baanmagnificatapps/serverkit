@@ -7,6 +7,32 @@
 #import "../Platform/SKNumber.h"
 #import "../Platform/SKJSON.h"
 
+MCPTool *SKMCPToolForRoute(SKRoute *route, NSString *name, MCPToolHandler handler) {
+    NSDictionary *contract = route.contract;
+    NSDictionary *result = [contract[@"responses"] allValues].firstObject;
+    NSDictionary *output = result[@"content"][@"application/json"][@"schema"];
+    if (!contract || route.bodyMode == SKRouteBodyModeStreaming || (result[@"content"] && ![output[@"type"] isEqual:@"object"])) {
+        [NSException raise:NSInvalidArgumentException format:@"MCP tools require a described, non-streaming JSON route."];
+    }
+    NSMutableDictionary *properties = [NSMutableDictionary dictionary];
+    NSMutableDictionary *path = [NSMutableDictionary dictionary];
+    for (NSString *part in [route.pathPattern componentsSeparatedByString:@"/"]) {
+        if (![part hasPrefix:@":"]) continue;
+        NSString *key = [part substringFromIndex:1];
+        if (!key.length || path[key])
+            [NSException raise:NSInvalidArgumentException format:@"Ambiguous MCP path parameter."];
+        path[key] = @{@"type": @"string", @"minLength": @1};
+    }
+    if (path.count) properties[@"path"] = @{@"type": @"object", @"properties": path,
+        @"required": [path.allKeys sortedArrayUsingSelector:@selector(compare:)], @"additionalProperties": @NO};
+    NSDictionary *body = contract[@"requestBody"][@"content"][@"application/json"][@"schema"];
+    if (body) properties[@"body"] = body;
+    NSDictionary *input = @{@"type": @"object", @"properties": properties, @"additionalProperties": @NO,
+                            @"required": [properties.allKeys sortedArrayUsingSelector:@selector(compare:)]};
+    return [[MCPTool alloc] initWithName:name title:nil description:contract[@"summary"] inputSchema:input
+                            outputSchema:output annotations:nil handler:handler];
+}
+
 static BOOL SKMCPIsBoolean(id value) {
     return [value isKindOfClass:[NSNumber class]] && SKNumberIsBoolean(value);
 }

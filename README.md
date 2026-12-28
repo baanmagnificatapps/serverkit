@@ -144,6 +144,7 @@ each new app includes `AGENTS.md` with project instructions for coding assistant
 | command | what it does |
 |---|---|
 | `serverkit docs routing` | shows routing examples offline |
+| `serverkit openapi --json` | exports [OpenAPI 3.1 and typed JSON schemas](developer_documentation.md#api-contracts) |
 | `serverkit context --json` | lists routes, middleware, modules, migrations and mcp tools in a trusted app |
 | `serverkit db:schema --json` | lists sqlite or postgresql tables and columns |
 | `serverkit mcp` | starts a local mcp server for your editor over standard input and output |
@@ -153,6 +154,8 @@ by default, the local mcp server can read sdk docs and list migration filenames.
 ## basic routing setup
 
 `main.m` defines `GET /`, `GET /hello/:name` and `POST /echo`. to change the greeting, replace `@"hello"` with `@"welcome"` and restart the app with `serverkit run`. the generated tests expect `@"hello"`, so change it back before you run them.
+
+see [streaming responses](developer_documentation.md#streaming-responses) to send server-sent events or binary chunks from an async route.
 
 ## controllers and dependency injection
 

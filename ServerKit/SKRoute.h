@@ -37,6 +37,8 @@ typedef void (^SKStreamingRouteHandler)(SKRequest *request,
 /// A single registered route: an HTTP method, a path pattern, and a handler.
 @interface SKRoute : NSObject
 
+/// Explicit OpenAPI operation metadata, if supplied at registration.
+@property (nonatomic, copy, readonly, nullable) NSDictionary *contract;
 @property (nonatomic, copy, readonly) NSString *method;
 @property (nonatomic, copy, readonly) NSString *pathPattern;
 @property (nonatomic, copy, readonly) SKAsyncRouteHandler asyncHandler;

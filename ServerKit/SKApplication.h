@@ -21,6 +21,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)applicationWillTerminate:(SKApplication *)application;
 @end
 
+@class SKRoute;
+@protocol SKContent;
 @class SKRouter;
 @class SKErrorHandler;
 @class SKJobQueue;
@@ -116,6 +118,20 @@ typedef void (^SKWorkerStartHandler)(SKWorker *worker);
 
 /// Lists registered HTTP and WebSocket routes without starting the application.
 - (NSString *)routeListing;
+
+/// Attach documentation to an existing HTTP route before starting the app.
+/// Types describe JSON objects. For other responses pass nil for response
+/// and supply a media type (e.g. text/event-stream), or nil for no body.
+- (SKRoute *)describeMethod:(NSString *)method
+                       path:(NSString *)path
+                    summary:(NSString *)summary
+                    request:(nullable Class<SKContent>)request
+                   response:(nullable Class<SKContent>)response
+                     status:(NSInteger)status
+                contentType:(nullable NSString *)contentType;
+
+/// OpenAPI 3.1 document for HTTP routes, excluding WebSocket upgrades.
+- (NSDictionary *)openAPIDocumentWithTitle:(NSString *)title version:(NSString *)version;
 
 /// Customizes 404/500 responses. Defaults to ServerKit's built-in handler.
 @property (nonatomic, strong, nullable) SKErrorHandler *errorHandler;

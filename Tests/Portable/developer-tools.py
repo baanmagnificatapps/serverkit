@@ -60,6 +60,7 @@ run("mcp", "--invalid", status=64)
 run("mcp", "--allow-tests", status=64, SERVERKIT_ENV="production")
 run("context", "--json", status=64, SERVERKIT_ENV="production")
 run("routes", "--unknown", status=64)
+run("openapi", "--unknown", status=64)
 for name in ["002_more.sql", "001_initial.sql", "notes.txt", ".ignored.sql"]:
     Path("Database/Migrations", name).write_text("never-read-this")
 migrations = ["001_initial.sql", "002_more.sql"]
@@ -79,6 +80,8 @@ assert errors[2]["result"] == {}
 # Registration after adapter installation must appear, without invoking the handler.
 main = Path("main.m")
 fixture = '''
+        [app describeMethod:@"POST" path:@"/echo" summary:@"Echo" request:nil response:nil
+                     status:200 contentType:@"application/json"];
         MCPServer *server = [[MCPServer alloc] initWithName:@"fixture" version:@"1"];
         [app registerRoutesFromBuilder:[[SKMCPHTTPAdapter alloc] initWithServer:server]];
         MCPTool *lookup = [[MCPTool alloc] initWithName:@"lookup_post" description:@"Find a post"
@@ -88,12 +91,19 @@ fixture = '''
         return [app run];'''
 main.write_text('#import <ServerKitMCP/ServerKitMCP.h>\n' +
                 main.read_text().replace("return [app run];", fixture))
+export = run("openapi", "--json", SERVERKIT_PORT="invalid")
+assert export == run("openapi", "--json")
+document = json.loads(export)
+assert document["openapi"] == "3.1.0"
+assert document["paths"]["/hello/{name}"]["get"]["parameters"][0]["name"] == "name"
+assert document["paths"]["/echo"]["post"]["summary"] == "Echo"
 routes = json.loads(run("routes", "--json", SERVERKIT_PORT="invalid"))
 assert {"method": "GET", "path": "/hello/:name", "body": "buffered",
         "middleware": [], "handler": "block"} in routes["routes"]
 assert routes["tools"] == [{"endpoint": "/mcp", "name": "lookup_post",
                             "description": "Find a post", "inputSchema": {"type": "object"}}]
 context = json.loads(run("context", "--json", SERVERKIT_DATABASE_URL="not-a-connection"))
+assert next(r for r in context["routes"] if r["path"] == "/echo")["contract"]["summary"] == "Echo"
 assert context["modules"] == ["postgres", "mcp"] and context["version"] == version
 assert context["migrations"] == migrations and "database" not in context
 assert context["routes"] == routes["routes"] and context["tools"] == routes["tools"]

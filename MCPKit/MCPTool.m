@@ -52,7 +52,7 @@ static NSSet<NSString *> *MCPSupportedSchemaKeywords(void) {
             @"$schema", @"$id", @"$comment", @"title", @"description", @"default",
             @"examples", @"deprecated", @"readOnly", @"writeOnly", @"type", @"enum",
             @"const", @"required", @"properties", @"additionalProperties", @"items",
-            @"minLength", @"maxLength", @"pattern", @"minimum", @"maximum",
+            @"minLength", @"maxLength", @"format", @"pattern", @"minimum", @"maximum",
             @"exclusiveMinimum", @"exclusiveMaximum", @"minItems", @"maxItems",
             @"uniqueItems", @"minProperties", @"maxProperties", @"allOf", @"anyOf",
             @"oneOf", @"not"
@@ -153,6 +153,8 @@ static void MCPValidateSchemaDefinition(NSDictionary<NSString *, id> *schema,
          !MCPToolIsJSONBoolean(schema[@"uniqueItems"]))) {
         MCPInvalidSchema(label, path, @"requires uniqueItems to be a boolean.");
     }
+    if (schema[@"format"] && ![schema[@"format"] isEqual:@"date-time"])
+        MCPInvalidSchema(label, path, @"requires the date-time format.");
     if (schema[@"pattern"] != nil) {
         if (![schema[@"pattern"] isKindOfClass:[NSString class]] ||
             [NSRegularExpression regularExpressionWithPattern:schema[@"pattern"]

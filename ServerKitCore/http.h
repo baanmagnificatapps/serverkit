@@ -49,6 +49,8 @@ bool sk_http_path(const char *path, size_t n);
 bool sk_http_target(const char *target, size_t n);
 const char *sk_reason(int status);
 bool sk_no_body(int status);
+bool sk_response_head_framed(sk_buffer *out, int status, size_t length, bool has_type, bool keep_alive,
+                             size_t timeout, size_t remaining, bool chunked);
 bool sk_response_head(sk_buffer *out, int status, size_t length, bool has_type, bool keep_alive,
                       size_t timeout, size_t remaining);
 bool sk_header_line(sk_buffer *out, const char *name, const char *value);

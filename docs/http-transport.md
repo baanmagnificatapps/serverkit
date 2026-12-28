@@ -95,7 +95,7 @@ worker processes accept connections on the tcp socket their supervisor opened. i
 1. **headers.** the parser checks the target, request line, header size, header count, names and values as bytes arrive.
 2. **admission.** if the delegate uses `HTTPServer:didReceiveRequestHeaders:completion:` for this request, the server pauses reads until the delegate chooses to buffer, stream or reject the body.
 3. **body.** before reading a buffered body, the server reserves its declared length against the shared memory limit. for uploads, it sends chunks of at most `maxUploadChunkBytes` and waits for each acknowledgement. both the request limit and the shared upload limit apply.
-4. **response.** the server reserves output space before it reads the response body. it writes directly from `NSData` without copying the body.
+4. **response.** the server reserves output space before it reads the response body. it writes buffered responses directly from `NSData`. for [streaming responses](../developer_documentation.md#streaming-responses), it requests one chunk after each drain and reserves space for the framed bytes before copying them.
 5. **close.** when the connection will close, the server shuts down writes and briefly discards incoming bytes. this reduces the risk of a reset losing the response. these connections have their own limit equal to `maxConcurrentConnections`. they free an active slot immediately. any above the separate limit close at once.
 
 if more bytes arrive while the server handles a complete request, it treats them as http pipelining. it sends the current response with `Connection: close` and closes the socket.

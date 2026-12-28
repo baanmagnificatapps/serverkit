@@ -28,8 +28,8 @@ static NSData *SKSerialized(sk_buffer *out, BOOL ok) {
     BOOL hasType = NO;
     for (NSString *name in response.headers)
         if ([name caseInsensitiveCompare:@"Content-Type"] == NSOrderedSame) hasType = YES;
-    BOOL ok = sk_response_head(&out, (int)status, response.body.length, hasType, keepAlive,
-                               keepAliveTimeout, remainingKeepAliveRequests);
+    BOOL ok = sk_response_head_framed(&out, (int)status, response.body.length, hasType, keepAlive,
+                                      keepAliveTimeout, remainingKeepAliveRequests, response.stream != nil);
     for (NSString *name in [response.headers.allKeys sortedArrayUsingSelector:@selector(caseInsensitiveCompare:)])
         ok = ok && sk_header_line(&out, name.UTF8String, response.headers[name].UTF8String);
     for (NSString *value in response.setCookieHeaderValues)

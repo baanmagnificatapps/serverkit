@@ -128,8 +128,8 @@ case "$command" in
     printf 'build/\n.env\nDatabase/*.sqlite3\nDatabase/*.sqlite3-*\n' > "$1/.gitignore"
     exit 0 ;;
   docs|db:schema) exec "$prefix/libexec/serverkit-dev" "$prefix" "$command" "$@" ;;
-  add|remove|modules|test|build|run|routes|context|mcp|db:migrate) ;;
-  *) echo 'serverkit --version | new NAME [--modules postgres,sqlite,mcp,viewkit] | add MODULE... | remove MODULE... | modules [--json] | build | test | run | routes [--json] | docs [TOPIC] [--json] | context [--json] [--with-db] | db:schema [--json] | mcp [--allow-project] [--allow-tests] [--allow-db] | db:migrate'; exit 64 ;;
+  add|remove|modules|test|build|run|routes|openapi|context|mcp|db:migrate) ;;
+  *) echo 'serverkit --version | new NAME [--modules postgres,sqlite,mcp,viewkit] | add MODULE... | remove MODULE... | modules [--json] | build | test | run | routes [--json] | openapi [--json] | docs [TOPIC] [--json] | context [--json] [--with-db] | db:schema [--json] | mcp [--allow-project] [--allow-tests] [--allow-db] | db:migrate'; exit 64 ;;
 esac
 [[ -f CMakeLists.txt && -f main.m ]] || { echo 'Run inside a CMake ServerKit application' >&2; exit 64; }
 if [[ $command == context || $command == mcp ]]; then
@@ -163,9 +163,9 @@ case "$command" in
   test)
     build_target app-tests
     exec ctest --test-dir build --output-on-failure --no-tests=error ;;
-  routes)
+  routes|openapi)
     if (( $# > 1 )) || [[ $# == 1 && $1 != --json ]]; then
-      echo 'Usage: serverkit routes [--json]' >&2
+      echo "Usage: serverkit $command [--json]" >&2
       exit 64
     fi
     # Keep normal build progress out of the table. Preserve compiler errors.
@@ -175,10 +175,10 @@ case "$command" in
     fi
     # Older generated entry points ignore unknown commands. Port zero makes
     # those templates fail validation instead of starting a server.
-    SERVERKIT_PORT=0 ./build/app routes "$@" || {
+    SERVERKIT_PORT=0 ./build/app "$command" "$@" || {
       status=$?
       if [[ $status == 64 ]]; then
-        echo 'Update main.m to handle routes before port validation (see the developer guide).' >&2
+        echo 'Update main.m to handle inspection commands before port validation (see the developer guide).' >&2
       fi
       exit "$status"
     }

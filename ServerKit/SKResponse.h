@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import <ServerKitHTTP/SKHTTPResponse.h>
 
 @class SKCookie;
 
@@ -37,6 +38,20 @@ FOUNDATION_EXPORT NSString * const SKHTTPContentTypeTextPlainUTF8;
 /// be safely combined and may occur more than once.
 @property (nonatomic, copy, readonly) NSArray<NSString *> *setCookieHeaderValues;
 @property (nonatomic, copy, readonly) NSData *body;
+
+/// Streaming responses have an empty body. Call send once per request for a
+/// chunk, synchronously or later. Return promptly and stop work on close.
+@property (nonatomic, strong, readonly, nullable) SKHTTPResponseStream *stream;
++ (instancetype)streamWithStatus:(NSInteger)status
+                     contentType:(NSString *)contentType
+                         headers:(NSDictionary<NSString *, NSString *> *)headers
+                       nextChunk:(SKHTTPChunkProducer)nextChunk
+                         onClose:(nullable void (^)(BOOL finished))onClose;
+
+/// Server-sent events use UTF-8 and disable caching and nginx buffering.
++ (instancetype)eventStreamWithNextChunk:(SKHTTPChunkProducer)nextChunk
+                                 onClose:(nullable void (^)(BOOL finished))onClose;
++ (NSData *)eventWithData:(NSString *)data name:(nullable NSString *)name identifier:(nullable NSString *)identifier;
 
 /// Common HTTP responses. created: and unprocessableEntity: serialize JSON.
 /// Pass a trusted location to redirectTo:.

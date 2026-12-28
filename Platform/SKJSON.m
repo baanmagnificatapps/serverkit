@@ -105,10 +105,7 @@ BOOL SKJSONObjectIsValid(id object) {
 }
 
 NSData *SKJSONDataWithValue(id value, NSJSONWritingOptions options, NSError **error) {
-    BOOL sorted = NO;
-#ifdef __APPLE__
-    sorted = (options & NSJSONWritingSortedKeys) != 0;
-#endif
+    BOOL sorted = (options & SKJSONWritingSortedKeys) != 0;
     yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *root = doc ? SKEncode(doc, value, 0, sorted) : NULL;
     size_t size = 0;

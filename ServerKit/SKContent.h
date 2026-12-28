@@ -70,6 +70,10 @@ typedef NS_ENUM(NSUInteger, SKContentFieldKind) {
 
 @end
 
+/// Generates an inline JSON Schema using wire keys. Invalid or recursive
+/// declarations raise NSInvalidArgumentException.
+FOUNDATION_EXPORT NSDictionary *SKJSONSchemaForContentClass(Class<SKContent> contentClass);
+
 /// Decodes JSON-compatible Foundation objects into classes conforming to
 /// `SKContent`. Decoder instances may be reused after configuration is complete.
 @interface SKContentDecoder : NSObject
