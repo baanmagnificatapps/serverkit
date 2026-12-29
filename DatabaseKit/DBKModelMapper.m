@@ -1,8 +1,23 @@
 #import "DBKModelMapper.h"
 
+#import "DBKDatabase.h"
+#import "DBKResult.h"
 #import "DBKRow.h"
 
 NSString * const DBKModelMapperErrorDomain = @"DatabaseKit.ModelMapper";
+
+static DBKResult *DBKExecuteModelQuery(id<DBKDeadlineDatabase> database,
+                                      NSString *sql,
+                                      NSArray *parameters,
+                                      NSDate *deadline,
+                                      NSError **error) {
+    NSError *queryError = nil;
+    DBKResult *result = [database execute:sql parameters:parameters deadline:deadline error:&queryError];
+    if (result == nil && error != NULL) {
+        *error = queryError;
+    }
+    return result;
+}
 
 @implementation DBKModelMapper
 
@@ -62,6 +77,33 @@ NSString * const DBKModelMapperErrorDomain = @"DatabaseKit.ModelMapper";
         [models addObject:model];
     }
     return [models copy];
+}
+
++ (id)firstModelOfClass:(Class)modelClass
+               database:(id<DBKDeadlineDatabase>)database
+                    sql:(NSString *)sql
+             parameters:(NSArray *)parameters
+               deadline:(NSDate *)deadline
+                  error:(NSError **)error {
+    DBKResult *result = DBKExecuteModelQuery(database, sql, parameters, deadline, error);
+    DBKRow *row = result.rows.firstObject;
+    if (row == nil) {
+        return nil;
+    }
+    return [self modelOfClass:modelClass fromRow:row error:error];
+}
+
++ (NSArray *)modelsOfClass:(Class)modelClass
+                  database:(id<DBKDeadlineDatabase>)database
+                       sql:(NSString *)sql
+                parameters:(NSArray *)parameters
+                  deadline:(NSDate *)deadline
+                     error:(NSError **)error {
+    DBKResult *result = DBKExecuteModelQuery(database, sql, parameters, deadline, error);
+    if (result == nil) {
+        return nil;
+    }
+    return [self modelsOfClass:modelClass fromRows:result.rows error:error];
 }
 
 @end

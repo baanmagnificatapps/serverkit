@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 
 @class DBKRow;
+@protocol DBKDeadlineDatabase;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -32,6 +33,24 @@ typedef NS_ENUM(NSInteger, DBKModelMapperErrorCode) {
 + (nullable NSArray *)modelsOfClass:(Class)modelClass
                             fromRows:(NSArray<DBKRow *> *)rows
                               error:(NSError **)error;
+
+/// Executes SQL and maps its first row. An empty result returns nil and leaves
+/// error untouched. Query and mapping failures return nil with their error.
++ (nullable id)firstModelOfClass:(Class)modelClass
+                        database:(id<DBKDeadlineDatabase>)database
+                             sql:(NSString *)sql
+                      parameters:(NSArray *)parameters
+                        deadline:(NSDate *)deadline
+                           error:(NSError * _Nullable * _Nullable)error;
+
+/// Executes SQL and maps all rows in result order. An empty result returns an
+/// empty array. Query and mapping failures return nil with their error.
++ (nullable NSArray *)modelsOfClass:(Class)modelClass
+                           database:(id<DBKDeadlineDatabase>)database
+                                sql:(NSString *)sql
+                         parameters:(NSArray *)parameters
+                           deadline:(NSDate *)deadline
+                              error:(NSError * _Nullable * _Nullable)error;
 
 @end
 
