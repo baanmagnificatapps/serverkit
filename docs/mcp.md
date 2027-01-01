@@ -5,6 +5,14 @@ run `serverkit new Tools --modules mcp` to create an app with both libraries.
 - `MCPKit` defines tools and resources and handles mcp messages. it can run without serverkit.
 - `ServerKitMCP` connects an `MCPServer` to the app’s http routes. serverkit handles middleware, request deadlines and connections.
 
+## standalone command-line servers
+
+[the MCPKit package](https://github.com/baanmagnificatapps/mcpkit/tree/v0.5.0) includes a stdio transport for your own tools.
+serverkit includes this package in its sdk. link `ServerKit::MCPKit` when using that sdk to avoid a second copy.
+register your tools, then call `[MCPStdioTransport runWithServer:server]` from main.
+the client can request progress updates and cancel active tool calls over this connection.
+the stateless http adapter does not stream notifications.
+
 ## local tools for coding agents
 
 run `serverkit mcp` in a generated project to give an editor access to the sdk docs and migration filenames over standard input and output. this works with any set of modules and runs separately from the app’s http server.
@@ -20,7 +28,7 @@ run `serverkit mcp` in a generated project to give an editor access to the sdk d
 | remote connections | stateless streamable http at `/mcp` |
 | responses | json for requests, `202` for notifications |
 | server-sent events | unavailable. `GET` returns `405`. |
-| standard input and output | local sdk tools only |
+| standard input and output | MCPStdioTransport and local sdk tools |
 | resources | static utf-8 text with a default limit of 5 MiB |
 | chatgpt app components | mcp apps metadata and `ui://` resources |
 | templates, subscriptions, binary resources and prompts | unavailable |

@@ -1,4 +1,4 @@
-#import "MCPServer.h"
+#import <MCPKit/MCPServer.h>
 
 @interface MCPServer (Inspection)
 - (NSArray<NSDictionary *> *)toolDefinitions;

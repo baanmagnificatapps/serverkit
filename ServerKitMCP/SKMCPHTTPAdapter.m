@@ -1,6 +1,6 @@
 #import "SKMCPHTTPAdapter.h"
 #import "../ServerKit/SKApplication+InspectionInternal.h"
-#import "../MCPKit/MCPServer+InspectionInternal.h"
+#import "MCPServer+InspectionInternal.h"
 
 #import <MCPKit/MCPKit.h>
 #import <ServerKit/ServerKit.h>

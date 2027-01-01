@@ -279,11 +279,12 @@ the earlier [hetzner comparison](docs/benchmarks-2026-12-19.md) and [serverkit r
 
 if you installed the sdk or the ubuntu package, skip to [deploy on linux](#deploy-on-linux).
 
-to build from source on a mac, install the apple command line tools and cmake 3.25 or later. on linux, follow the [linux setup guide](docs/linux.md).
+to build from source on a mac, install the apple command line tools, cmake 3.25 or later and [objcpm](https://github.com/baanmagnificatapps/objcpm). on linux, follow the [linux setup guide](docs/linux.md).
 
 run these commands from the serverkit repository.
 
 ```sh
+objcpm install --locked
 cmake -S . -B build/sdk-build -DCMAKE_BUILD_TYPE=Release
 cmake --build build/sdk-build --parallel
 cmake --install build/sdk-build --prefix "$PWD/build/sdk"

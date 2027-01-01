@@ -6,9 +6,10 @@ the steps below build serverkit itself with the same tools the linux tests use.
 
 ## build and test
 
-run this command from the repository root to build the docker image.
+install [objcpm](https://github.com/baanmagnificatapps/objcpm) on the host. resolve the locked dependencies before mounting the checkout read-only in docker.
 
 ```sh
+objcpm install --locked
 docker build -f toolchain/Dockerfile -t serverkit-toolchain .
 ```
 

@@ -9,6 +9,7 @@ the tests check that each client gets its own response and that the server relea
 run these commands from the repository root. you need cmake 3.25 or later, clang, python 3.9 or later and the framework’s build dependencies. see the [linux setup](../linux.md) for the docker image.
 
 ```sh
+objcpm install --locked
 cmake -S . -B build/reliability -DCMAKE_BUILD_TYPE=Release
 cmake --build build/reliability --parallel 3
 ctest --test-dir build/reliability --no-tests=error --output-on-failure \

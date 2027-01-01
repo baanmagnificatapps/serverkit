@@ -103,10 +103,28 @@ target_link_libraries(SQLiteKit PRIVATE sqlite3)
 sk_library(PostgresKit DatabaseKit ServerKitCore SKBridge)
 target_link_libraries(PostgresKit PRIVATE ${CMAKE_DL_LIBS})
 sk_library(ViewKit SKBridge)
-sk_library(MCPKit SKBridge)
+# Resolve on the host before mounting the source tree read-only in Linux CI.
+if(NOT EXISTS "${PROJECT_SOURCE_DIR}/.objcpm/Packages.cmake")
+  message(FATAL_ERROR "Run objcpm install --locked in the ServerKit checkout before configuring.")
+endif()
+add_library(ServerKit::SKRuntime ALIAS SKRuntime)
+include(.objcpm/Packages.cmake)
+
+# Preserve the SDK's archive name and relocatable CMake interface. Consumers
+# of the installed SDK need neither objcpm's build tree nor another MCPKit.
+set(mcp_package "${PROJECT_SOURCE_DIR}/.objcpm/packages/MCPKit")
+set_target_properties(objcpm_pkg_MCPKit PROPERTIES
+  OUTPUT_NAME MCPKit EXPORT_NAME MCPKit
+  INTERFACE_INCLUDE_DIRECTORIES "$<BUILD_INTERFACE:${mcp_package}/include>;$<INSTALL_INTERFACE:include>"
+  INTERFACE_LINK_LIBRARIES "$<BUILD_INTERFACE:objcpm_runtime>;$<INSTALL_INTERFACE:SKRuntime>")
+add_library(ServerKit::MCPKit ALIAS objcpm_pkg_MCPKit)
+install(TARGETS objcpm_pkg_MCPKit EXPORT ServerKitTargets ARCHIVE DESTINATION lib)
+install(DIRECTORY "${mcp_package}/include/MCPKit" DESTINATION include)
+install(FILES "${mcp_package}/LICENSE" DESTINATION LICENSES RENAME MCPKit.txt)
 sk_library(ServerKit ServerKitHTTP ServerKitCore SKBridge)
 target_link_libraries(ServerKit PRIVATE ${CMAKE_DL_LIBS})
-sk_library(ServerKitMCP ServerKit MCPKit)
+sk_library(ServerKitMCP ServerKit
+  $<BUILD_INTERFACE:ObjCPM::MCPKit> $<INSTALL_INTERFACE:objcpm_pkg_MCPKit>)
 sk_library(ServerKitTesting ServerKit DatabaseKit)
 # The testing category has no ordinary symbol reference from the application.
 if(APPLE)
@@ -229,7 +247,7 @@ endif()
 # The local developer tools ship with the SDK, independently of the application's modules.
 add_executable(serverkit-dev Deployment/Developer/main.m Deployment/Developer/Project.m
   Deployment/Developer/DevelopmentMCP.m)
-target_link_libraries(serverkit-dev PRIVATE MCPKit PostgresKit SQLiteKit)
+target_link_libraries(serverkit-dev PRIVATE ObjCPM::MCPKit PostgresKit SQLiteKit)
 target_compile_definitions(serverkit-dev PRIVATE SK_SDK_VERSION="${PROJECT_VERSION}")
 if(NOT APPLE)
   # CMake's Objective-C linker can omit INSTALL_RPATH. The APT runtime lives

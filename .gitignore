@@ -5,3 +5,6 @@ CMakeUserPresets.json
 compile_commands.json
 __pycache__/
 .env
+.objcpm/
+.objcpm-previous/
+.objcpm-stage-*/

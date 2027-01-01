@@ -35,6 +35,8 @@ jobs:
           ref: ${{ inputs.release_sha || github.sha }}
       - name: Test release preparation against a local Git remote
         run: bash scripts/test-release.sh
+      - name: Install locked Objective-C dependencies
+        run: bash scripts/ci-objcpm.sh
       - run: docker build -t serverkit-toolchain -f toolchain/Dockerfile .
       - name: Build, run runtime checks and test the installed SDK
         run: |
@@ -61,6 +63,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.release_sha || github.sha }}
+      - name: Install locked Objective-C dependencies
+        run: bash scripts/ci-objcpm.sh
       - run: bash scripts/release-sdk.sh "$RELEASE_TAG" dist
       - uses: actions/upload-artifact@v4
         with:
