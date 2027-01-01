@@ -1,3 +1,5 @@
 **
 !toolchain/
 !toolchain/bootstrap.sh
+!scripts/
+!scripts/ci-objcpm.sh
