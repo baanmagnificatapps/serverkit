@@ -1,0 +1,27 @@
+worker_processes 1;
+pid logs/nginx.pid;
+error_log stderr warn;
+events { worker_connections 256; }
+http {
+    access_log off;
+    server_tokens off;
+    client_body_temp_path logs/client;
+    proxy_temp_path logs/proxy;
+    fastcgi_temp_path logs/fastcgi;
+    uwsgi_temp_path logs/uwsgi;
+    scgi_temp_path logs/scgi;
+    types { text/html html; text/plain asc sources txt; image/x-icon ico; image/png png; image/svg+xml svg; }
+    default_type application/octet-stream;
+    server {
+        listen 192.0.2.44:8186;
+        server_name serverkit.baanmagnificatapps.com;
+        allow 192.0.2.35;
+        allow 192.0.2.44;
+        deny all;
+        root public;
+        location / {
+            limit_except GET { deny all; }
+            try_files $uri $uri/ =404;
+        }
+    }
+}

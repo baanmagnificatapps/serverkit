@@ -1,0 +1,14 @@
+[Unit]
+Description=ServerKit static APT repository
+[Service]
+WorkingDirectory=%h/serverkit-apt
+ExecStartPre=%h/serverkit-apt/bin/nginx -p %h/serverkit-apt/ -e stderr -c origin.conf -t
+ExecStart=%h/serverkit-apt/bin/nginx -p %h/serverkit-apt/ -e stderr -c origin.conf -g "daemon off;"
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+MemoryMax=96M
+TasksMax=12
+CPUQuota=30%
+[Install]
+WantedBy=default.target

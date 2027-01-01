@@ -1,0 +1,17 @@
+server {
+    listen 443 ssl;
+    server_name serverkit.baanmagnificatapps.com;
+    ssl_certificate /etc/letsencrypt/live/serverkit.baanmagnificatapps.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/serverkit.baanmagnificatapps.com/privkey.pem;
+
+    location / {
+        limit_except GET { deny all; }
+        proxy_pass http://192.0.2.44:8186;
+        proxy_set_header Host $host;
+        proxy_set_header Authorization "";
+        proxy_set_header Cookie "";
+        proxy_buffering off;
+        add_header Cache-Control "no-store, no-transform" always;
+        add_header X-Content-Type-Options nosniff always;
+    }
+}

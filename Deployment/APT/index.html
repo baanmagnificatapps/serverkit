@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>serverkit — objective-c on the server</title>
+<link rel="icon" href="/favicon.ico?v=1" sizes="16x16 32x32 48x48 64x64">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon.png?v=1">
+<link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg?v=1">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1">
+<meta name="description" content="serverkit is a fast, readable objective-c web framework for macos and ubuntu. build json apis with direct sql, no orm, native mcp and agent-ready contracts.">
+<style>
+*{box-sizing:border-box}
+:root{--ink:#101b35;--blue:#2854eb;--brand-blue:#1534a8;--soft:#52607a;--border:#dce3ef;--mono:"SFMono-Regular",Menlo,Consolas,"Liberation Mono",monospace;scroll-behavior:smooth}
+body{margin:0;color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+svg{width:1.2em;height:1.2em;vertical-align:middle;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.wrap{width:min(1200px,88%);margin:auto}
+.flex,nav,.brand,.btn,.actions,.bar,.request,.features,footer .wrap,.switch{display:flex;align-items:center}
+header{border-bottom:1px solid #e7ecf5;background:white}
+header .wrap{height:82px;justify-content:space-between}
+.brand{font-size:25px;font-weight:740;letter-spacing:-.6px;gap:10px}
+.logo{width:37px;height:40px;stroke:none}
+nav{gap:34px;font-size:15px;font-weight:530;color:#34435d}
+.btn{display:inline-flex;justify-content:center;gap:10px;font-size:16px;font-weight:570;line-height:1.2;border:1px solid #cad4e5;border-radius:10px;padding:0 21px;height:52px;background:white;color:var(--ink);box-shadow:0 2px 3px #142c5a09;transition:transform .17s,box-shadow .17s}
+.btn:hover{transform:translateY(-2px);box-shadow:0 5px 14px #1538801c}
+nav .btn{height:39px;padding:0 14px;font-size:15px;gap:8px;border-radius:9px}
+nav a:not(.btn):hover,footer a:hover{color:var(--brand-blue)}
+.primary{background:var(--brand-blue);border-color:var(--brand-blue);color:white;box-shadow:0 3px 6px #1534a829,inset 0 1px #ffffff38}
+.hero{position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(108deg,#f9fbff,#f4f8ff 51%,#e9f1ff);border-bottom:1px solid #dbe4f5}
+.hero:before{position:absolute;inset:0;content:"";z-index:-2;background:radial-gradient(#9eb8ed 0.85px,transparent 1px) 50% 50%/19px 19px;mask-image:linear-gradient(105deg,transparent 18%,#0008 100%)}
+.hero .wrap{display:grid;grid-template-columns:44fr 56fr;align-items:center;gap:4%;padding:100px 0 110px}
+.version{display:inline-flex;align-items:center;gap:8px;color:var(--brand-blue);font-size:13px;line-height:1.4;letter-spacing:.01em;font-weight:560;border:1px solid #cbdbff;border-radius:24px;padding:5px 11px;background:#edf3ff}
+.version svg{width:14px;height:14px}
+.dot{height:7px;width:7px;border-radius:50%;background:#3065ff}
+h1{font-size:clamp(52px,5.85vw,80px);letter-spacing:-.037em;line-height:1.035;margin:23px 0;font-weight:700}
+h1 span{color:var(--brand-blue)}
+.intro{max-width:435px;font-size:clamp(18px,1.47vw,21px);line-height:1.52;letter-spacing:-.006em;color:#465774;margin:0}
+.actions{gap:13px;margin-top:33px}
+.editor{min-width:0;background:#11192c;border:1px solid #0a1120;box-shadow:0 28px 55px -17px #132d7366,0 8px 16px -8px #112b6833,inset 0 0 0 1px #ffffff0a;border-radius:17px;overflow:hidden;color:#e3eafa;font:clamp(13px,1.085vw,15px)/1.82 var(--mono)}
+.bar{height:51px;position:relative;justify-content:space-between;padding:0 19px;background:#1d263a;border-bottom:1px solid #ffffff13}
+.lights{display:flex;gap:8px}
+.lights i{width:12px;height:12px;border-radius:50%;background:#fc625b}
+.lights i:nth-child(2){background:#fdbc40}
+.lights i:nth-child(3){background:#34c94a}
+.file{position:absolute;left:50%;transform:translateX(-50%);gap:8px;font:500 13px -apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:.015em}
+.file svg{color:#83afff}
+.copy{color:#afbdd6;display:flex;align-items:center;justify-content:center;gap:7px;min-width:30px;height:32px;border-radius:6px;font:13px -apple-system,BlinkMacSystemFont,sans-serif}
+.copy:hover{color:white;background:#ffffff10}
+.copy svg{width:18px;height:18px}
+pre{margin:0;font:inherit;overflow:auto;tab-size:2}
+code{font-family:var(--mono)}
+.editor pre{overflow-x:auto;counter-reset:line;padding:21px 22px 23px 0}
+.editor code{display:block;min-width:max-content}
+.line{display:block;counter-increment:line}
+.line:before{content:counter(line);display:inline-block;text-align:right;width:3.05em;margin-right:1.65em;color:#728099;user-select:none}
+.pink{color:#ff86ca}.gold{color:#ffbc91}.aqua{color:#78dfdf}.purple{color:#c7a3ff}.sky{color:#92bcff}
+.console{padding:17px 23px 18px;background:#0b1222;border-top:1px solid #2b364b}
+.request{gap:11px}
+.request strong{color:#75e6b0;font-weight:600}
+.request label{display:flex;align-items:baseline;min-width:0}
+.request input{width:7ch;min-width:3ch;max-width:14ch;border:0;border-bottom:1px dashed #7791bd;padding:0;background:none;color:#b4d6ff;border-radius:0;line-height:1.4}
+.run{display:flex;gap:6px;align-items:center;background:#243456;color:#c5dcff;border:1px solid #3f5173;border-radius:7px;padding:5px 11px;font:550 13px -apple-system,BlinkMacSystemFont,sans-serif}
+.run:hover{background:#344a75}
+.run svg{width:12px;fill:currentColor;stroke:none}
+.status{color:#6fe0ae;margin-left:auto;font-size:.9em}
+.response{display:block;margin-top:6px;overflow-wrap:anywhere}
+.why{padding:74px 0 70px;border-bottom:1px solid var(--border)}
+.why h2{margin:0 0 12px;font-size:clamp(30px,3vw,38px)}
+.why-lede{max-width:62ch;margin:0;font-size:17px;line-height:1.58;letter-spacing:-.005em}
+.why-points{margin-top:34px;border-top:1px solid var(--border)}
+.why-points article{display:grid;grid-template-columns:48px minmax(0,1fr);column-gap:22px;padding:26px 0;border-bottom:1px solid #e8edf6}
+.why-points article:last-child{border-bottom:0;padding-bottom:0}
+.why-icon{display:block;width:44px;height:44px;padding:10px;color:var(--brand-blue);background:#eef4ff;border:1px solid #d5e2fa;border-radius:11px;stroke-width:1.65}
+.why-points h3{margin:6px 0 5px;font-size:21px}
+.why-points p{max-width:74ch;font-size:15.5px;line-height:1.58}
+.why-points a{color:var(--brand-blue);text-decoration:underline;text-underline-offset:3px}
+.why-points a:hover{text-decoration-thickness:2px}
+.why-points code{font-size:.92em;color:#203966;white-space:nowrap}
+.features{align-items:stretch;padding:56px 0 62px}
+.features article{width:33.333%;padding:0 4%;border-left:1px solid var(--border)}
+.features article:first-child{padding-left:0;border:0}
+.features article:last-child{padding-right:0}
+.features svg{color:var(--blue);width:33px;height:33px;stroke-width:1.65}
+h2,h3{margin:0;line-height:1.2;letter-spacing:-.04em}
+h3{font-size:21px;font-weight:640;margin:17px 0 9px;letter-spacing:-.02em}
+p{margin:0;color:var(--soft)}
+.features p{max-width:330px}.features a{color:var(--brand-blue);font-size:.92em;white-space:nowrap}.features a:hover{text-decoration:underline}
+.sql-example{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:7%;border-top:1px solid var(--border);padding:58px 0 66px}
+.sql-example h2{font-size:clamp(29px,3vw,40px);margin-bottom:16px;text-wrap:balance}
+.sql-example p{max-width:48ch;font-size:17px}
+.sql-example a{display:inline-flex;align-items:center;gap:6px;margin-top:16px;color:var(--brand-blue);font-weight:560}
+.sql-example a:hover{text-decoration:underline}
+.sql-example pre{background:#11192c;border-radius:14px;color:#e3eafa;font:clamp(14px,1.15vw,16px)/1.8 var(--mono);padding:26px 30px}
+#start{background:#f6f8fc;padding:76px 0 86px;border-block:1px solid #e5eaf4}
+#start .wrap{max-width:900px}
+h2{font-size:clamp(35px,4vw,48px);margin-bottom:25px}
+.switch{gap:5px;background:#e6ebf5;border-radius:12px;padding:5px;width:fit-content}
+.switch button{border-radius:8px;padding:8px 24px;font-weight:560;color:#47546b}
+.switch button[aria-pressed=true]{color:var(--brand-blue);background:white;box-shadow:0 1px 5px #111a3721}
+#start h3{margin-top:32px}
+#start a,footer p a{color:var(--brand-blue);text-decoration:underline;text-underline-offset:3px}
+#start p code{font-size:.9em;color:#203966}
+.terminal{position:relative;background:#11192c;color:#e2edff;border-radius:12px;margin:16px 0;padding:18px 50px 18px 20px;font:14px/1.8 var(--mono)}
+.terminal pre{white-space:pre-wrap;overflow-wrap:anywhere}.terminal .copy{position:absolute;right:11px;top:11px}
+footer .wrap{justify-content:space-between;gap:22px;flex-wrap:wrap;padding:35px 0 18px}
+footer nav{flex-wrap:wrap;gap:16px;font-size:14px}
+footer p.wrap{display:block;font-size:13px;padding:0 0 35px;overflow-wrap:anywhere}
+:focus-visible{outline:3px solid #649bff;outline-offset:3px}
+@media(max-width:1120px){
+.wrap{width:92%}.hero .wrap{grid-template-columns:43fr 57fr;gap:3%;padding:85px 0 95px}
+h1{font-size:5.8vw}.editor{font-size:1.17vw}.btn{padding:0 16px}.features article{padding:0 3%}
+}
+@media(max-width:900px){
+.why{padding:60px 0 58px}
+.why-lede{max-width:60ch}.why-points{margin-top:28px}
+.sql-example{grid-template-columns:minmax(0,1fr);gap:24px;padding:40px 0 48px}
+.sql-example pre{font-size:clamp(11px,3.6vw,15px);padding:20px}
+.sql-example p{font-size:16px}
+.wrap{width:min(90%,660px)}.hero .wrap{grid-template-columns:1fr;gap:46px;padding:60px 0}
+h1{font-size:clamp(48px,9.5vw,72px);margin:18px 0}.intro{max-width:515px}.editor{font-size:clamp(12px,2.27vw,15px)}
+header .wrap{height:72px}nav{gap:16px}.features{display:grid;gap:28px;padding:45px 0}
+.features article{width:100%;padding:0 0 0 55px!important;border:none;position:relative}.features svg{position:absolute;left:0;top:1px}.features h3{margin-top:0}.features p{max-width:none}
+}
+@media(max-width:640px){
+header nav a:not(.btn){display:none}.brand{font-size:22px}.logo{width:31px}.hero .wrap{padding:42px 0 50px;gap:38px}
+.why{padding:46px 0 44px}.why-lede{font-size:16px}.why-points article{grid-template-columns:42px minmax(0,1fr);column-gap:16px;padding:22px 0}
+.why-icon{width:40px;height:40px;padding:9px;border-radius:10px}.why-points h3{font-size:19px;margin-top:6px}
+h1{font-size:clamp(41px,12.1vw,65px)}.intro{font-size:17px}.actions{gap:10px;margin-top:25px}.btn{font-size:14px;height:46px;gap:7px;padding:0 14px}
+nav .btn{height:37px}.editor{font-size:clamp(10.4px,2.93vw,14px);border-radius:13px}
+.bar{height:43px;padding:0 12px}.lights{gap:5px}.lights i{width:9px;height:9px}.file{font-size:12px}
+.line:before{width:2.1em;margin-right:1em}.editor pre{padding:16px 12px 16px 0}
+.console{padding:13px 12px;font-size:12px}.request{gap:6px}.run{font-size:12px;padding:5px 8px}
+#start{padding:50px 0}.terminal{font-size:12px}.features article{padding-left:46px!important}
+}
+@media(max-width:720px){header nav a[href="#why"]{display:none}}
+@media(max-width:380px){.actions .btn{font-size:13px;padding:0 10px}.request input{max-width:8ch}.request{font-size:11px}}
+@media(prefers-reduced-motion:reduce){:root{scroll-behavior:auto}.btn{transition:none}}
+</style>
+</head>
+<body id="top">
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true"><defs>
+<symbol id="mark1" viewBox="0 0 100 100"><path fill="#1534a8" transform="translate(0 48)" d="M13 17 37 5Q50 -1 63 5L87 17C99 23 99 29 87 35L63 47Q50 53 37 47L13 35C1 29 1 23 13 17Z"/>
+<path fill="#2143cb" transform="translate(0 36)" d="M13 17 37 5Q50 -1 63 5L87 17C99 23 99 29 87 35L63 47Q50 53 37 47L13 35C1 29 1 23 13 17Z"/>
+<path fill="#305ef5" transform="translate(0 24)" d="M13 17 37 5Q50 -1 63 5L87 17C99 23 99 29 87 35L63 47Q50 53 37 47L13 35C1 29 1 23 13 17Z"/>
+<path fill="#497dfd" transform="translate(0 12)" d="M13 17 37 5Q50 -1 63 5L87 17C99 23 99 29 87 35L63 47Q50 53 37 47L13 35C1 29 1 23 13 17Z"/>
+<path fill="#6290ff" transform="translate(0 0)" d="M13 17 37 5Q50 -1 63 5L87 17C99 23 99 29 87 35L63 47Q50 53 37 47L13 35C1 29 1 23 13 17Z"/>
+<path d="M29 18 42 26 29 34M49 34H68" stroke="white" stroke-width="6.8" stroke-linejoin="round" stroke-linecap="round" fill="none"/></symbol><symbol id="github" viewBox="0 0 24 24">
+<path fill="currentColor" stroke="none" d="M12 .8a11.5 11.5 0 0 0-3.64 22.41c.57.1.78-.25.78-.55v-2.14c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.72.08-.7.08-.7 1.16.08 1.76 1.19 1.76 1.19 1.03 1.75 2.69 1.25 3.35.96.1-.74.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.16 1.18a11 11 0 0 1 5.75 0c2.19-1.49 3.16-1.18 3.16-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.26 5.67.42.36.78 1.06.78 2.14v3.15c0 .31.21.66.79.55A11.5 11.5 0 0 0 12 .8Z"/>
+</symbol>
+<symbol id="copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M15 6V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h1"/></symbol>
+<symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></symbol>
+</defs></svg>
+<header>
+<div class="wrap flex">
+<a class="brand" href="#top"><svg class="logo" aria-hidden="true"><use href="#mark1"/></svg>serverkit</a>
+<nav aria-label="main"><a href="#why">why serverkit</a><a href="https://github.com/baanmagnificatapps/serverkit/blob/main/developer_documentation.md">documentation</a><a href="https://github.com/baanmagnificatapps/serverkit#benchmarks">benchmarks</a><a class="btn" href="https://github.com/baanmagnificatapps/serverkit"><svg aria-hidden="true"><use href="#github"/></svg>github</a></nav>
+</div>
+</header>
+<main>
+<section class="hero">
+<div class="wrap">
+<div>
+<a class="version" href="https://github.com/baanmagnificatapps/serverkit/releases/tag/v@SERVERKIT_VERSION@"><span class="dot"></span>serverkit @SERVERKIT_VERSION@<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12 12 4M5 4h7v7"/></svg></a>
+<h1><span>objective-c</span><br>on the server.</h1>
+<p class="intro">a fast, readable web framework for macos and ubuntu. build apis in objective-c, write sql directly, and connect ai assistants to your app with native mcp.</p>
+<div class="actions"><a href="#start" class="btn primary">get started<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a><a class="btn" href="https://github.com/baanmagnificatapps/serverkit/blob/main/developer_documentation.md"><svg aria-hidden="true"><use href="#book"/></svg>read the docs</a></div>
+</div>
+<div class="editor" aria-label="objective-c route example">
+<div class="bar"><div class="lights" aria-hidden="true"><i></i><i></i><i></i></div><div class="file flex"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h9l5 5v15H5zM14 2v6h5M8 17v-5l4 3 4-3v5"/></svg>main.m</div><button class="copy" aria-label="copy objective-c code" title="copy code"><svg aria-hidden="true"><use href="#copy"/></svg></button></div>
+<pre><code id="sample">#import &lt;ServerKit/ServerKit.h&gt;
+
+int main(void) {
+    @autoreleasepool {
+        SKApplication *app = [SKApplication new];
+
+        [app get:@"/hello/:name"
+            asyncHandler:^(SKRequest *request,
+                           SKRouteCompletion finish) {
+            NSString *name = request.params[@"name"];
+            finish([SKResponse json:@{@"hello": name}]);
+        }];
+
+        return [app run];
+    }
+}</code></pre>
+<div class="console">
+<form class="request" aria-label="try the greeting with a different name in a local simulation"><strong>get</strong><label>/hello/<input id="name" value="sam" maxlength="14" required spellcheck="false" autocomplete="off" aria-label="name in example url" title="change the name and press run"></label><span class="status">200 ok</span><button class="run" type="submit" title="preview this route in your browser"><svg viewBox="0 0 12 14" aria-hidden="true"><path d="M1 1 11 7 1 13Z"/></svg>run</button></form>
+<output class="response" aria-live="polite">{ <span class="aqua">"hello"</span>: <span id="result" class="gold">"sam"</span> }</output>
+</div>
+</div>
+</div>
+</section>
+<section class="why" id="why" aria-labelledby="why-title">
+<div class="wrap">
+<h2 id="why-title">why serverkit</h2>
+<p class="why-lede">ai can draft a service in an afternoon. someone still has to read the code, follow a request from the url to the sql and stand behind it in production. serverkit is built to be readable by humans, usable by agents and fast enough to compete with some of the top web frameworks, while maintaining the same objective-c coding style and conventions developers have loved for decades.</p>
+<div class="why-points">
+<article>
+<svg class="why-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8c.8 4.6 3.2 7 7.8 7.8-4.6.8-7 3.2-7.8 7.8-.8-4.6-3.2-7-7.8-7.8 4.6-.8 7-3.2 7.8-7.8Z"/><path d="M18.5 15.2c.4 2 1.4 3 3.4 3.4-2 .4-3 1.4-3.4 3.4-.4-2-1.4-3-3.4-3.4 2-.4 3-1.4 3.4-3.4Z"/></svg>
+<div class="why-copy">
+<h3>ai-first, not ai-only</h3>
+<p>every new app includes <a href="https://github.com/baanmagnificatapps/serverkit/blob/main/developer_documentation.md#developer-tools"><code>AGENTS.md</code></a>, and <code>serverkit context --json</code> maps the app’s routes and mcp tools. serverkit can also <a href="https://github.com/baanmagnificatapps/serverkit/blob/main/developer_documentation.md#streaming-responses">stream http responses</a>, so an llm’s thinking arrives as it is written. you still do the reading.</p>
+</div>
+</article>
+<article>
+<svg class="why-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12C4.8 7.2 8 5.3 12 5.3s7.2 1.9 10 6.7c-2.8 4.8-6 6.7-10 6.7s-7.2-1.9-10-6.7Z"/><circle cx="12" cy="12" r="3.1"/></svg>
+<div class="why-copy">
+<h3>readable by construction</h3>
+<p>routes are ordinary objective-c blocks and queries are the sql your agent wrote. nothing is generated behind your back, so an agent’s change is a diff you can follow from the route to the query.</p>
+</div>
+</article>
+<article>
+<svg class="why-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"/></svg>
+<div class="why-copy">
+<h3>fast</h3>
+<p>we removed the layers humans used to need, like ORMs, and kept serverkit readable and modern. in our <a href="https://github.com/baanmagnificatapps/serverkit#benchmarks">linux arm64 benchmark</a>, serverkit served 41,851 plaintext requests a second against vapor’s&nbsp;27,984.</p>
+</div>
+</article>
+</div>
+</div>
+</section>
+<section class="wrap features" aria-label="framework features">
+<article><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M12 6h-2a4 4 0 0 0-4 4v3l-3 3 3 3v3a4 4 0 0 0 4 4h2M20 6h2a4 4 0 0 1 4 4v3l3 3-3 3v3a4 4 0 0 1-4 4h-2"/><path d="m18 10-4 12"/></svg><h3>thin by design</h3><p>map a url to a block and return a dictionary as json. add a controller when several routes start sharing logic.</p></article>
+<article><svg viewBox="0 0 32 32" aria-hidden="true"><ellipse cx="16" cy="8" rx="11" ry="4"/><path d="M5 8v16a11 4 0 0 0 22 0V8M5 16a11 4 0 0 0 22 0"/></svg><h3>sql without an orm</h3><p>you write the sql. postgreskit handles connections and parameter binding. use rows directly or map them to objects.</p></article>
+<article><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="12" y="3" width="8" height="8" rx="2"/><rect x="3" y="21" width="8" height="8" rx="2"/><rect x="21" y="21" width="8" height="8" rx="2"/><path d="M16 11v5M7 21v-3q0-2 2-2h14q2 0 2 2v3"/></svg><h3>native mcp</h3><p>expose selected tools and resources to ai assistants over http. add <a href="https://github.com/baanmagnificatapps/serverkit/blob/main/docs/mcp.md"><code>--modules mcp</code></a> when creating your app.</p></article>
+</section>
+<section class="wrap sql-example" aria-labelledby="sql-title">
+<div>
+<h2 id="sql-title">the query you review is the query postgres runs.</h2>
+<p>ask your ai assistant to draft a query for an author’s five newest posts. review the filter, sort order and limit right in your code. pass the author id separately as <code>$1</code>.</p>
+<a href="https://github.com/baanmagnificatapps/serverkit/blob/main/developer_documentation.md#running-sql">see how to run a query<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
+</div>
+<pre><code><span class="pink">select</span> title, created_at
+<span class="pink">from</span> posts
+<span class="pink">where</span> author_id = <span class="aqua">$1</span>
+<span class="pink">order by</span> created_at <span class="pink">desc</span>
+<span class="pink">limit</span> <span class="gold">5</span>;</code></pre>
+</section>
+<section id="start"><div class="wrap">
+<h2>get started</h2>
+<div class="switch" role="group" aria-label="installation platform"><button aria-pressed="true" aria-controls="mac">macos</button><button aria-pressed="false" aria-controls="ubuntu">ubuntu</button></div>
+<div id="mac">
+<h3>install serverkit</h3>
+<p>on macos 13 or later, install apple’s command line tools and cmake 3.25 or newer first.</p>
+<pre>curl -fsSL https://serverkit.baanmagnificatapps.com/install.sh | bash</pre>
+<p>open a new terminal or run the <code>export</code> command printed by the installer before continuing.</p>
+<p><a href="https://github.com/baanmagnificatapps/serverkit/blob/main/install.sh">read the installer</a></p>
+<details><summary>install manually</summary>
+<h3>install the macos sdk</h3>
+<p>for macos 13 or later on apple silicon or intel, install apple’s command line tools and cmake 3.25 or newer. download the <a href="https://github.com/baanmagnificatapps/serverkit/releases/tag/v@SERVERKIT_VERSION@">xcframeworks zip and its .sha256 file</a> to downloads.</p>
+<pre>cd "$HOME/Downloads"
+archive=serverkit-@SERVERKIT_VERSION@-macOS-XCFrameworks.zip
+shasum -a 256 -c "$archive.sha256" &amp;&amp;
+  ditto -x -k "$archive" "$HOME/.local/serverkit/@SERVERKIT_VERSION@" &amp;&amp;
+  export PATH="$HOME/.local/serverkit/@SERVERKIT_VERSION@/serverkit/bin:$PATH"</pre>
+<p>for future terminal sessions, add the <code>export</code> line to your shell profile.</p>
+</details>
+</div>
+<div id="ubuntu">
+<h3>install serverkit</h3>
+<p>on ubuntu 24.04 lts (amd64 or arm64), enable universe and install <code>curl</code> and <code>ca-certificates</code>. the installer uses sudo to install the signed apt repository and packages.</p>
+<pre>curl -fsSL https://serverkit.baanmagnificatapps.com/install.sh | bash</pre>
+<p><a href="https://github.com/baanmagnificatapps/serverkit/blob/main/install.sh">read the installer</a></p>
+<details><summary>install manually</summary>
+<h3>install with apt</h3>
+<p>on ubuntu 24.04 lts (amd64 or arm64), enable universe and install <code>curl</code> and <code>ca-certificates</code>. register the signed repository once per machine.</p>
+<pre>curl -fsSLo serverkit.sources https://serverkit.baanmagnificatapps.com/serverkit.sources &amp;&amp;
+  echo 'b6a2386a87469a5da56110c321d82de0342d46ece87045a680cc0631fc366bbe  serverkit.sources' | sha256sum -c - &amp;&amp;
+  sudo install -m 0644 serverkit.sources /etc/apt/sources.list.d/serverkit.sources</pre>
+<p>after the checksum passes, install the sdk, compiler and private gnustep runtime.</p>
+<pre>sudo apt update
+sudo apt install serverkit</pre>
+</details>
+</div>
+<h3>run your first app</h3>
+<pre>cd "$HOME"
+serverkit --version
+serverkit new myapp
+cd myapp
+serverkit run</pre>
+<p>visit <a href="http://127.0.0.1:3000/hello/sam">localhost:3000/hello/sam</a>. stop the app with ctrl+c and run <code>serverkit test</code> in the app directory.</p>
+</div></section>
+</main>
+<footer><div class="wrap"><a href="#top" class="brand"><svg class="logo" aria-hidden="true"><use href="#mark1"/></svg>serverkit</a>
+<nav aria-label="project links"><a href="https://github.com/baanmagnificatapps/serverkit/blob/main/LICENSE">mit license</a><a href="https://serverkit.baanmagnificatapps.com/serverkit.sources">apt source file</a><a href="https://serverkit.baanmagnificatapps.com/serverkit.asc">signing key</a><a href="https://serverkit.baanmagnificatapps.com/apt/dists/noble/InRelease">signed index</a><a href="https://serverkit.baanmagnificatapps.com/sources/">runtime sources</a></nav></div>
+<p class="wrap">apt key fingerprint &nbsp; <code>C435 7553 CAD1 C023 43AE 00DC CC7E C9FE AE05 BDD0</code></p></footer>
+<script>
+const select = s => document.querySelector(s);
+const sample = select('#sample');
+const source = sample.textContent;
+const types = {'#import':'pink',void:'pink',int:'pink',main:'sky',autoreleasepool:'pink',return:'pink',run:'purple',new:'purple',SKApplication:'aqua',SKRequest:'aqua',SKRouteCompletion:'aqua',NSString:'aqua',SKResponse:'aqua',asyncHandler:'purple',get:'purple',json:'purple',params:'sky'};
+const compact=matchMedia('(max-width:640px)');
+function render(){
+sample.replaceChildren();
+const displayed=compact.matches ? source
+  .replace(/^ +/gm, spaces => ' '.repeat(Math.floor(spaces.length / 2)))
+  .replace('SKApplication *app = ', 'SKApplication *app =\n      ')
+  .replace('asyncHandler:^(SKRequest *request,', 'asyncHandler:^(\n        SKRequest *request,')
+  .replace(/ +SKRouteCompletion finish/, '        SKRouteCompletion finish')
+  .replace('NSString *name = ', 'NSString *name =\n        ')
+  .replace('finish([SKResponse json:@{@"hello": name}]);', 'finish([SKResponse json:@{\n        @"hello": name\n      }]);') : source;
+for (const line of displayed.split('\n')){
+  const row = document.createElement('span');
+  row.className='line';
+  for(const token of line.split(/(@?"[^"]*"|<[^>]*>|#?\w+)/g)){
+    const name=types[token] || (/^[@<"]/.test(token)?'gold':'');
+    if(name){
+      const el=document.createElement('span');
+      el.className=name;
+      el.textContent=token;
+      row.append(el);
+    } else row.append(token);
+  }
+  sample.append(row);
+}
+}
+render();
+compact.addEventListener('change',render);
+const field=select('#name');
+field.addEventListener('focus',()=>field.select());
+field.addEventListener('input',()=>{field.style.width=Math.max(4,field.value.length+1)+'ch';select('.status').textContent='';});
+select('form').addEventListener('submit',e=>{
+  e.preventDefault();
+  select('#result').textContent=JSON.stringify(field.value);
+  select('.status').textContent='200 ok';
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) select('.response').animate([{opacity:.2},{opacity:1}],300);
+});
+const buttons = document.querySelectorAll('.switch button');
+function show(id){
+  for(const button of buttons){
+    const panel=document.getElementById(button.getAttribute('aria-controls'));
+    panel.hidden=panel.id!==id;
+    button.setAttribute('aria-pressed',String(!panel.hidden));
+  }
+}
+buttons.forEach(button=>button.addEventListener('click',()=>show(button.getAttribute('aria-controls'))));
+show(location.hash==='#ubuntu'||(location.hash!=='#mac'&&/Linux/.test(navigator.platform))?'ubuntu':'mac');
+function setupCopy(button, text, el){
+  const icon=button.innerHTML;
+  button.addEventListener('click',async()=>{
+    try {
+      await navigator.clipboard.writeText(text);
+      button.textContent='copied';
+    } catch {
+      const range=document.createRange();
+      range.selectNodeContents(el);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+      button.textContent='selected';
+    }
+    setTimeout(()=>{button.innerHTML=icon;},1500);
+  });
+}
+const copy=select('.copy');
+for (const pre of document.querySelectorAll('#start pre')){
+  const box=document.createElement('div');
+  box.className='terminal';
+  const button=copy.cloneNode(true);
+  button.setAttribute('aria-label','Copy terminal commands');
+  pre.before(box);
+  box.append(pre,button);
+  setupCopy(button,pre.textContent,pre);
+}
+setupCopy(copy,source,sample);
+</script>
+</body>
+</html>

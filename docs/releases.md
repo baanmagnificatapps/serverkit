@@ -79,22 +79,24 @@ the examples below use `0.6.0`. replace it with the version you want to publish.
 
 ### from a terminal
 
-you need git, bash, python 3 and permission to push to `origin`. the first command previews the changes. the second pushes the release commit and tag.
+run the release on the mac that holds the apt signing key. you need git, bash, python 3 and permission to push to `origin`. the signing mac needs docker for both architectures, gnupg and ssh access to the apt host. the signing checkout has setup instructions in `Deployment/APT/README.md`. run `bash Deployment/APT/release.sh --check` to check the setup.
+
+the first command previews the version changes. the second publishes the sdk archives and ubuntu packages. keep the terminal open until both live apt checks finish.
 
 ```sh
 ./release.sh --dry-run 0.6.0
 ./release.sh 0.6.0
 ```
 
-the script fetches `origin/main` and works in a temporary git worktree. local commits, staged files and other edits stay in your checkout. the script exits after the push. follow the build in [github actions](https://github.com/baanmagnificatapps/serverkit/actions).
+the script fetches `origin/main` and works in a temporary git worktree. local commits, staged files and other edits stay in your checkout. it checks the signing setup before it pushes. use `./release.sh --github-only 0.6.0` to skip apt.
 
 after publication, run `git pull --ff-only` from a clean local `main` to get the release commit.
 
-### from github
+### from github (sdk archives only)
 
 open [release serverkit](https://github.com/baanmagnificatapps/serverkit/actions/workflows/release.yml) in github actions. choose **run workflow**, select `main` and enter the version without the leading `v`.
 
-the repository token needs permission to push to `main` and create tags.
+the repository token needs permission to push to `main` and create tags. github has no apt signing key. once the archives are ready, run the apt command below on the signing mac.
 
 ### what happens next
 
@@ -102,8 +104,17 @@ the repository token needs permission to push to `main` and create tags.
 2. a tag push starts the [build workflow](../.github/workflows/linux.yml). the github release button calls it directly. ordinary branch pushes, pull requests and manual runs of **serverkit ci and releases** only run tests.
 3. linux and macos build and test the tagged sdk. linux also runs the postgresql tests. follow progress in [actions](https://github.com/baanmagnificatapps/serverkit/actions).
 4. after both pass, github publishes the linux x86_64 archive, the universal macos zip and the sha-256 files. the workflow downloads the files and compares them with the tested builds.
+5. the terminal script waits up to an hour for the result over git. it builds the ubuntu packages from the same commit, signs them locally and tests both architectures in containers. it then publishes the packages and repeats the checks against the live repository.
 
-maintainers sign and publish the ubuntu packages separately.
+### retry apt publication
+
+if apt publication stops after github has published the archives, fix the reported error and run this command with the existing version.
+
+```sh
+./release.sh --apt-only 0.6.0
+```
+
+if the packages are already live, the command checks them without replacing them. an apt failure leaves the github downloads available.
 
 if a build fails after the push, the commit and tag stay in place. retry a temporary failure in actions. if the sdk needs a code change, publish a new version.
 

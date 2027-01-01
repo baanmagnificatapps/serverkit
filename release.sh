@@ -2,19 +2,28 @@
 # Prepare a release without switching branches or staging local changes.
 set -euo pipefail
 cd "$(dirname "$0")"
-dry_run=false
-if [[ ${1:-} == --dry-run ]]; then dry_run=true; shift; fi
+mode=all
+case ${1:-} in
+  --dry-run|--github-only|--apt-only) mode=$1; shift ;;
+esac
 if [[ $# != 1 || ! $1 =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-  echo "Usage: ./release.sh [--dry-run] X.Y.Z" >&2
+  echo "Usage: ./release.sh [--dry-run|--github-only|--apt-only] X.Y.Z" >&2
   exit 2
 fi
 version=$1
 tag=v$version
+checkout=$PWD
 git fetch --no-tags origin refs/heads/main
 base=$(git rev-parse FETCH_HEAD)
+if [[ $mode == --apt-only ]]; then
+  git fetch --no-tags origin "refs/tags/$tag"
+  sha=$(git rev-parse 'FETCH_HEAD^{commit}')
+  git merge-base --is-ancestor "$sha" "$base" || { echo "$tag is not on main" >&2; exit 1; }
+  exec bash Deployment/APT/release.sh "$version" "$sha"
+fi
 existing=$(git ls-remote --refs origin "refs/tags/$tag")
 if [[ -n $existing ]]; then
-  echo "$tag already exists. Re-run its failed workflow instead." >&2
+  echo "$tag already exists. Retry the workflow or use ./release.sh --apt-only $version." >&2
   exit 1
 fi
 
@@ -57,9 +66,12 @@ for name, start, end in [
 PY
   git add -- CMakeLists.txt README.md docs/releases.md
   git diff --cached --check
-  if $dry_run; then
+  if [[ $mode == --dry-run ]]; then
     git diff --cached
     exit 0
+  fi
+  if [[ $mode == all ]]; then
+    bash "$checkout/Deployment/APT/release.sh" --check
   fi
   git commit -m "Release ServerKit $version"
   sha=$(git rev-parse HEAD)
@@ -70,5 +82,10 @@ PY
   if [[ -n ${GITHUB_OUTPUT:-} ]]; then
     printf 'sha=%s\ntag=%s\n' "$sha" "$tag" >> "$GITHUB_OUTPUT"
   fi
-  echo "Pushed $tag at $sha. Check GitHub Actions for build and publication status."
+  echo "Pushed $tag at $sha. GitHub Actions will publish the SDKs."
+  if [[ $mode == all ]]; then
+    echo "To resume APT publication after an interruption, run ./release.sh --apt-only $version"
+    cd "$checkout"
+    bash Deployment/APT/release.sh "$version" "$sha"
+  fi
 )

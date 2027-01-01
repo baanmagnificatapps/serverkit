@@ -27,7 +27,9 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          ./release.sh "$VERSION"
+          # This runner has no access to the local APT signing key.
+          ./release.sh --github-only "$VERSION"
+          echo "After publication, run \`./release.sh --apt-only $VERSION\` on the signing Mac." >> "$GITHUB_STEP_SUMMARY"
 
   # GITHUB_TOKEN pushes do not trigger a separate push workflow.
   publish:
