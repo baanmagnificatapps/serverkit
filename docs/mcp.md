@@ -7,7 +7,7 @@ run `serverkit new Tools --modules mcp` to create an app with both libraries.
 
 ## standalone command-line servers
 
-[the MCPKit package](https://github.com/baanmagnificatapps/mcpkit/tree/v0.5.0) includes a stdio transport for your own tools.
+[the MCPKit package](https://github.com/baanmagnificatapps/mcpkit/tree/v0.5.1) includes a stdio transport for your own tools.
 serverkit includes this package in its sdk. link `ServerKit::MCPKit` when using that sdk to avoid a second copy.
 register your tools, then call `[MCPStdioTransport runWithServer:server]` from main.
 the client can request progress updates and cancel active tool calls over this connection.

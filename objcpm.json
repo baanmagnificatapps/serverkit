@@ -4,7 +4,7 @@
   "kind": "app",
   "dependencies": {
     "github.com/baanmagnificatapps/mcpkit": {
-      "tag": "v0.5.0"
+      "tag": "v0.5.1"
     }
   }
 }

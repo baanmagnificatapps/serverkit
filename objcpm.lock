@@ -1,16 +1,16 @@
 {
   "format": 1,
-  "manifest_sha256": "f111ea309e28f36c00498b0ef5709f663c69262d59fdcdef692e3659fe45ac11",
+  "manifest_sha256": "a805710bd13e1154fdc0d67b543c408b82d1e0d211b91fe6de2ae0d8e2f4e113",
   "roots": {
     "github.com/baanmagnificatapps/mcpkit": {
-      "tag": "v0.5.0"
+      "tag": "v0.5.1"
     }
   },
   "packages": {
     "github.com/baanmagnificatapps/mcpkit": {
       "name": "MCPKit",
-      "commit": "7dfa20b35e6f460ea9043647f81535f8abd176e8",
-      "source_sha256": "5209ee71c773e00dbd9cf6d50ca77ee81b8a24c055a0e0ec2bdb2d786b514351",
+      "commit": "cb327ee1f9c463b7604524857ee0847db9188ccd",
+      "source_sha256": "62bdbbdc0f200270ae773b0cec9b3aa73403e588245e07bb18a9cd759ae6ee0d",
       "dependencies": {}
     }
   }
