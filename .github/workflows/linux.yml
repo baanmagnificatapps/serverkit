@@ -35,6 +35,8 @@ jobs:
           ref: ${{ inputs.release_sha || github.sha }}
       - name: Test release preparation against a local Git remote
         run: bash scripts/test-release.sh
+      - name: Test APT publication in an isolated Ubuntu container
+        run: bash scripts/test-apt-origin.sh
       - name: Install locked Objective-C dependencies
         run: bash scripts/ci-objcpm.sh
       - run: docker build -t serverkit-toolchain -f toolchain/Dockerfile .

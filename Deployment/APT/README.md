@@ -11,14 +11,38 @@ is sufficient.
 
 ```sh
 git config --local serverkit.aptHost serverkit-apt
-bash Deployment/APT/release.sh --check
 ```
 
 For a user@host destination, set `serverkit.aptPort` and
 `serverkit.aptIdentityFile` in local Git config as needed. `APT_HOST` overrides
 the configured destination. The publisher uses noninteractive SSH with strict
-host key checking. The existing origin must have a writable
-`~/serverkit-apt/{public,staging}` and `flock`.
+host key checking.
+
+Start Docker before running a release. For Colima, use `colima start` and
+set `git config --local serverkit.aptDockerContext colima` once in this checkout.
+An explicit `DOCKER_CONTEXT` or `DOCKER_HOST` takes precedence.
+
+## Configure the Hetzner origin
+
+Nginx serves `serverkit.baanmagnificatapps.com` directly from
+`/srv/www/serverkit`. Keep the signing key on the Mac. The SSH account needs
+write access to the existing repository directories and a home directory on
+the same filesystem. To grant access once, log in as the publisher on Hetzner
+and run
+
+```sh
+sudo find /srv/www/serverkit -xdev -type d -exec setfacl -m "u:$(id -un):rwx" {} +
+```
+
+This allows the publisher to replace site content, including the installer.
+Use a trusted account. The command leaves ownership and file permissions
+unchanged. Routine uploads run without sudo. From the signing Mac, run
+`bash Deployment/APT/release.sh --check` to verify access.
+
+The publisher extracts each upload into a private temporary directory under
+the SSH user's home, locks the document root with `flock`, and verifies the
+previous signed index before replacing files. Nginx needs no reload. Run `bash scripts/test-apt-origin.sh` to exercise
+the receiver in an isolated Ubuntu container with Docker available.
 
 ## Publish or resume
 
@@ -52,8 +76,5 @@ The local `build/apt/packages` and `build/apt/sources` directories are caches.
 
 The public key in `serverkit.asc` has fingerprint `C4357553CAD1C02343AE00DCCC7EC9FEAE05BDD0`. The signing machine uses `~/.local/share/serverkit-apt/gnupg` or `SERVERKIT_APT_GNUPGHOME`. Restrict access to this directory and keep an encrypted offline backup. Only public files go to the origin. When rotating the key, distribute the updated source file and checksum to existing clients before switching signatures.
 
-Copy `origin.conf.example` and `serverkit.conf.example` to local files without the `.example` suffix. Replace `192.0.2.44` with the origin address and `192.0.2.35` with the reverse proxy address. Keep these local configuration files out of Git.
-
-The Linux origin uses `~/serverkit-apt/{bin,logs,public,staging}` and `origin.conf`. The user service in `~/.config/systemd/user/serverkit-apt.service` requires lingering for startup at boot. Check it with `systemctl --user status serverkit-apt`. The private Nginx binary is extracted from Ubuntu's nginx package. Refresh it manually when Ubuntu publishes fixes. Stage the new binary separately, test with `-p "$HOME/serverkit-apt/" -e stderr -c origin.conf -t`, rename it into `bin/nginx`, then restart the user service.
-
-The Mac mini terminates HTTPS using `/opt/homebrew/etc/nginx/servers/serverkit.conf`. Certbot renews via Cloudflare DNS. Check both configs when LAN addresses change. Test the Mac configuration with `sudo /opt/homebrew/bin/nginx -t` before reloading. Keep Cloudflare caching disabled for APT metadata.
+Keep caching disabled for APT metadata. The former LAN proxy examples and
+user service are not used by the Hetzner publisher.

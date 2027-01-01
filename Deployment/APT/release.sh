@@ -8,12 +8,16 @@ port=$(git config --get serverkit.aptPort || true)
 identity=$(git config --path --get serverkit.aptIdentityFile || true)
 : "${host:?Set serverkit.aptHost in local git config, or set APT_HOST}"
 [[ "$host" != -* ]]
-ssh_opts=(-o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15)
+ssh_opts=(-o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=15)
 if [[ -n $port ]]; then ssh_opts+=(-p "$port"); fi
 if [[ -n $identity ]]; then ssh_opts+=(-i "$identity" -o IdentitiesOnly=yes); fi
 for tool in docker gpg gpgv curl python3 ssh shasum; do
     command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }
 done
+if [[ -z ${DOCKER_CONTEXT:-} && -z ${DOCKER_HOST:-} ]]; then
+    context=$(git config --get serverkit.aptDockerContext || true)
+    if [[ -n $context ]]; then export DOCKER_CONTEXT="$context"; fi
+fi
 docker info >/dev/null
 if [[ $1 == --check ]]; then
     for arch in amd64 arm64; do
@@ -23,7 +27,7 @@ fi
 key=C4357553CAD1C02343AE00DCCC7EC9FEAE05BDD0
 gpg --homedir "${SERVERKIT_APT_GNUPGHOME:-$HOME/.local/share/serverkit-apt/gnupg}" \
     --batch --list-secret-keys "$key" >/dev/null
-ssh "${ssh_opts[@]}" "$host" 'cd "$HOME/serverkit-apt" && test -w staging && test -w public && command -v flock >/dev/null'
+ssh "${ssh_opts[@]}" "$host" "mode=check; $(cat "$here/origin.sh")"
 revision=${SERVERKIT_APT_REVISION:-1}
 [[ $revision =~ ^[1-9][0-9]*$ ]] || { echo "Invalid Debian revision" >&2; exit 1; }
 if [[ $1 == --check ]]; then exit 0; fi

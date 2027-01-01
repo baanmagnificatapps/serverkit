@@ -1,5 +1,5 @@
 #!/bin/bash
-# Supply the VM SSH alias or user@host followed by any required SSH options.
+# Supply the Hetzner SSH alias or user@host followed by any required SSH options.
 set -euo pipefail
 site=$(cd "$1" && pwd)
 host=$2
@@ -23,28 +23,4 @@ gpg --homedir "$temp" --batch --verify apt/dists/noble/Release.gpg apt/dists/nob
 # by-hash URLs available to clients that started an update before publication.
 expected=$(shasum -a 256 ../InRelease | awk '{print $1}')
 COPYFILE_DISABLE=1 tar --no-xattrs --exclude=.DS_Store -czf - apt sources serverkit.asc serverkit.sources install.sh favicon.ico favicon.png favicon.svg apple-touch-icon.png index.html |
-ssh "$@" "$host" "expected=$expected;" 'set -eu
-    cd "$HOME/serverkit-apt"
-    stage=$(mktemp -d staging/release.XXXXXXXX)
-    trap '\''rm -rf -- "$stage"'\'' EXIT
-    tar -xzf - -C "$stage"
-    exec 9>staging/publish.lock
-    flock -x 9
-    echo "$expected  public/apt/dists/noble/InRelease" | sha256sum -c -
-    (
-        cd "$stage"
-        dest=../../public
-        for pkg in apt/pool/main/s/serverkit/*.deb; do
-            if [ -e "$dest/$pkg" ]; then cmp "$pkg" "$dest/$pkg"; fi
-        done
-        for dir in apt/pool apt/dists/noble/main sources; do
-            find "$dir" -type f | while read -r path; do
-                mkdir -p "$dest/$(dirname "$path")"
-                if [ -e "$dest/$path" ] && [ "${path##*.}" = deb ]; then continue; fi
-                mv "$path" "$dest/$path"
-            done
-        done
-        for file in serverkit.asc serverkit.sources apt/dists/noble/Release apt/dists/noble/Release.gpg apt/dists/noble/InRelease install.sh favicon.ico favicon.png favicon.svg apple-touch-icon.png index.html; do
-            mv "$file" "$dest/$file"
-        done
-    )'
+ssh "$@" "$host" "mode=publish; expected=$expected; $(cat "$here/origin.sh")"
