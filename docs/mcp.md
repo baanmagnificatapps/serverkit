@@ -1,6 +1,6 @@
 # mcp servers with serverkit
 
-run `serverkit new Tools --modules mcp` to create an app with both libraries.
+install [objcpm](https://github.com/baanmagnificatapps/objcpm), then run `serverkit new Tools --modules mcp` to create an app with both libraries.
 
 - `MCPKit` defines tools and resources and handles mcp messages. it can run without serverkit.
 - `ServerKitMCP` connects an `MCPServer` to the app’s http routes. serverkit handles middleware, request deadlines and connections.
@@ -8,10 +8,26 @@ run `serverkit new Tools --modules mcp` to create an app with both libraries.
 ## standalone command-line servers
 
 [the MCPKit package](https://github.com/baanmagnificatapps/mcpkit/tree/v0.5.1) includes a stdio transport for your own tools.
-serverkit includes this package in its sdk. link `ServerKit::MCPKit` when using that sdk to avoid a second copy.
+since 0.7.7, the serverkit sdk does not include this package. each app gets it from objcpm.
 register your tools, then call `[MCPStdioTransport runWithServer:server]` from main.
 the client can request progress updates and cancel active tool calls over this connection.
 the stateless http adapter does not stream notifications.
+
+## add mcp to an existing app
+
+run this from the app directory. it also works for an app that used the mcp module with an older sdk.
+
+```sh
+serverkit add mcp
+```
+
+the command turns on the `mcp` module, adds MCPKit 0.5.1 to `objcpm.json` and `objcpm.lock`, and ignores `.objcpm/`. commit `modules.cmake` and both objcpm files. after a fresh checkout, `serverkit build` and `serverkit test` install the locked package. if you call cmake yourself, run `objcpm install --locked` first.
+
+the `mcp` module loads `.objcpm/Packages.cmake` and links `ServerKit::ServerKitMCP`, which brings in `ObjCPM::MCPKit`. to link your app’s other objcpm packages, add `target_link_libraries(app PRIVATE ObjCPM::Dependencies)` after the `ServerKitApp.cmake` line. include `.objcpm/Packages.cmake` yourself only before that line.
+
+`ServerKitMCP` is tested with MCPKit 0.5.1. keep that version unless the serverkit release notes name another.
+
+in xcode, add the package from `.objcpm/Package.swift` next to `ServerKitMCP.xcframework`.
 
 ## local tools for coding agents
 

@@ -27,12 +27,12 @@ docker run --rm -v "$PWD:/src:ro" serverkit-toolchain bash -ec '
 
 the full test run needs a temporary postgresql 16 database. **use a separate test database.** the tests create and drop tables and close connections. keep your app’s database and credentials out of this test.
 
-run this block in bash. the containers share a loopback interface. docker does not expose any ports on the host.
+run this block in bash. the containers share a loopback interface. docker does not expose any ports on the host. the test needs internet access because it creates an app that installs MCPKit from github.
 
 ```bash
 (
   set -eu
-  db=$(docker run -d --rm --network none \
+  db=$(docker run -d --rm \
     -e POSTGRES_DB=serverkit_integration_test -e POSTGRES_PASSWORD=ci-only postgres:16)
   trap 'docker stop "$db" >/dev/null' EXIT
   for i in {1..30}; do
@@ -84,6 +84,8 @@ omit `--modules` for a basic app. for more than one module, use a comma-separate
 | `serverkit add sqlite` | links sqlitekit and the system sqlite library |
 | `serverkit add postgres viewkit` | adds both modules |
 | `serverkit remove viewkit` | removes viewkit |
+
+the `mcp` module also needs [objcpm](https://github.com/baanmagnificatapps/objcpm), which installs MCPKit in the app. see [mcp](mcp.md#add-mcp-to-an-existing-app).
 
 run these commands from the app directory. adding or removing a module also updates an existing build.
 

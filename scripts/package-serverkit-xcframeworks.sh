@@ -18,7 +18,7 @@ xcrun libtool -static -o "$work/libServerKitCore.a" \
 xcodebuild -create-xcframework -library "$work/libServerKitCore.a" \
     -output "$bundles/ServerKitCore.xcframework"
 
-modules=(ServerKitHTTP ServerKit DatabaseKit SQLiteKit PostgresKit MCPKit ServerKitMCP ViewKit ServerKitTesting)
+modules=(ServerKitHTTP ServerKit DatabaseKit SQLiteKit PostgresKit ServerKitMCP ViewKit ServerKitTesting)
 for name in "${modules[@]}"; do
     framework="$work/$name.framework"
     root="$framework/Versions/A"
@@ -64,13 +64,19 @@ verify_universal() {
         exit 1
     }
 }
-flags=()
+# The adapter needs MCPKit from the app. Build the check against objcpm's copy.
+root_dir=$(cd "$(dirname "$0")/.." && pwd)
+cp -R "$root_dir/.objcpm/packages/MCPKit/include" "$work/mcpkit"
+printf 'module MCPKit {\n  umbrella header "MCPKit/MCPKit.h"\n  export *\n}\n' > "$work/mcpkit/module.modulemap"
+test ! -e "$bundles/MCPKit.xcframework"
+flags=(-I "$work/mcpkit" "$build/libobjcpm_pkg_MCPKit.a")
 for name in "${modules[@]}"; do
     slice=("$bundles/$name.xcframework"/macos-*)
     verify_universal "$slice/$name.framework/$name"
     flags+=(-F "$slice" -framework "$name")
     echo "@import $name;" >> "$work/check.m"
 done
+echo '@import MCPKit;' >> "$work/check.m"
 core=("$bundles/ServerKitCore.xcframework"/macos-*/libServerKitCore.a)
 verify_universal "$core"
 cat >> "$work/check.m" <<'EOF'
@@ -79,6 +85,8 @@ int main(void) {
         SQLiteConnection *db = [[SQLiteConnection alloc] initWithPath:@":memory:"];
         if (![db execute:@"SELECT 1" parameters:@[] error:NULL]) return 1;
         SKApplication *app = [SKApplication application];
+        MCPServer *tools = [[MCPServer alloc] initWithName:@"check" version:@"1"];
+        [app registerRoutesFromBuilder:[[SKMCPHTTPAdapter alloc] initWithServer:tools]];
         app.logRequests = NO;
         [app get:@"/" asyncHandler:^(SKRequest *request, SKRouteCompletion done) {
             done([SKResponse text:@"ok"]);

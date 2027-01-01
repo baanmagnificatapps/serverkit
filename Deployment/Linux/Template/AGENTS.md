@@ -107,7 +107,8 @@ Tests set `SERVERKIT_ENV=test` but still execute setup and inherit credentials.
   test execution and `--allow-db` enables schema inspection. Only enable the
   capabilities the developer intends. See `serverkit docs tools`.
 - Application MCP is separate. With the `mcp` module, expose selected operations
-  using `MCPKit` and `SKMCPHTTPAdapter`. Validate arguments and enforce
+  using `MCPKit` and `SKMCPHTTPAdapter`. MCPKit comes from objcpm, so commit
+  `objcpm.json` and `objcpm.lock`. Validate arguments and enforce
   authorization in the operation. Treat client metadata as untrusted.
   See `serverkit docs mcp`.
 - Keep credentials, cookies, bearer tokens and private data out of source,

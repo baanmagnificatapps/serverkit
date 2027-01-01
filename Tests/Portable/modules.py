@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -61,6 +62,11 @@ run("test")
 
 # A teammate's change should apply on the next build, while a different
 # explicit local override survives until a module command clears it.
+# MCPKit arrives as committed objcpm files, without the installed package.
+for command in [("init", "--app", "Modules", "--existing"),
+                ("add", "github.com/baanmagnificatapps/mcpkit", "--tag", "v0.5.1")]:
+    subprocess.run(["objcpm", *command], check=True, capture_output=True)
+shutil.rmtree(".objcpm")
 original = config.read_text()
 config.write_text(original.replace('SERVERKIT_MODULES ""', 'SERVERKIT_MODULES "mcp"'))
 assert json.loads(run("context", "--json"))["modules"] == ["mcp"]

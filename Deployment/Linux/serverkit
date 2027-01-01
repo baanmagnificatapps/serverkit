@@ -70,10 +70,46 @@ module_selection() {
   printf '%s' "$selection"
 }
 
+require_objcpm() {
+  if ! command -v objcpm >/dev/null; then
+    echo 'The mcp module gets MCPKit from objcpm. Install it from https://github.com/baanmagnificatapps/objcpm and retry.' >&2
+    exit 69
+  fi
+}
+
+# Declare the MCPKit release this SDK was tested with. Keep an existing choice.
+add_mcpkit() {
+  local name=${PWD##*/}
+  name=${name//[^A-Za-z0-9_]/}
+  [[ $name =~ ^[A-Za-z] ]] || name="App$name"
+  if [[ ! -f objcpm.json ]]; then objcpm init --app "$name" --existing >&2; fi
+  if ! grep -Fq '"github.com/baanmagnificatapps/mcpkit"' objcpm.json; then
+    objcpm add github.com/baanmagnificatapps/mcpkit --tag v0.5.1 >&2
+  fi
+  if [[ ! -f .gitignore ]] || ! grep -Eq '^/?\.objcpm/?$' .gitignore; then
+    printf '.objcpm/\n' >> .gitignore
+  fi
+}
+
+# A fresh checkout has the lock but not the packages it names.
+restore_mcpkit() {
+  local selection
+  selection=$(project_modules 2>/dev/null || true)
+  if [[ ";$selection;" != *";mcp;"* || ! -f objcpm.lock ]]; then return; fi
+  if [[ ! -f .objcpm/Packages.cmake || objcpm.lock -nt .objcpm/Packages.cmake ]]; then
+    require_objcpm
+    objcpm install --locked >&2
+  fi
+}
+
 change_modules() {
   local current selection temporary
   current=$(project_modules)
   selection=$(module_selection "$current" "$@")
+  if [[ $command == add && ";$selection;" == *";mcp;"* ]]; then
+    require_objcpm
+    add_mcpkit
+  fi
   if [[ $selection != "$current" ]]; then
     temporary=$(mktemp ./modules.cmake.XXXXXXXX)
     trap 'rm -f "$temporary"' EXIT
@@ -84,6 +120,7 @@ change_modules() {
   fi
   # Re-read only this cache entry, including after a previous configure failure.
   if [[ -f build/CMakeCache.txt ]]; then
+    restore_mcpkit
     cmake -S . -B build -U SERVERKIT_MODULES || {
       echo 'Module selection saved. Fix the CMake error and retry the command.' >&2
       exit 1
@@ -118,6 +155,7 @@ case "$command" in
       set -- "$1"
     fi
     [[ $# == 1 && "$1" =~ ^[A-Za-z][A-Za-z0-9_]*$ ]] || { echo 'Expected a new application name' >&2; exit 64; }
+    if [[ ";$modules;" == *";mcp;"* ]]; then require_objcpm; fi
     mkdir "$1"
     cp -R "$prefix/share/serverkit/Template/." "$1/"
     printf 'set(SERVERKIT_MODULES "%s" CACHE STRING "ServerKit modules")\n' "$modules" > "$1/modules.cmake"
@@ -125,7 +163,11 @@ case "$command" in
     sed -e "s/__APP_NAME__/$1/g" -e "s/__MODULES__/${modules:-none}/g" \
       "$prefix/share/serverkit/Template/AGENTS.md" > "$1/AGENTS.md"
     mkdir -p "$1/Sources" "$1/Database/Migrations"
-    printf 'build/\n.env\nDatabase/*.sqlite3\nDatabase/*.sqlite3-*\n' > "$1/.gitignore"
+    printf 'build/\n.objcpm/\n.env\nDatabase/*.sqlite3\nDatabase/*.sqlite3-*\n' > "$1/.gitignore"
+    if [[ ",$modules," == *",mcp,"* ]]; then
+      cd "$1"
+      add_mcpkit
+    fi
     exit 0 ;;
   docs|db:schema) exec "$prefix/libexec/serverkit-dev" "$prefix" "$command" "$@" ;;
   add|remove|modules|test|build|run|routes|openapi|context|mcp|db:migrate) ;;
@@ -141,6 +183,7 @@ if [[ $command == test ]]; then
 fi
 export CC="${CC:-clang}" OBJC="${OBJC:-clang}"
 build_target() {
+  restore_mcpkit
   cmake -S . -B build -DServerKit_DIR="$prefix/lib/cmake/ServerKit" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON &&
     cmake --build build --target "$1"
 }

@@ -39,7 +39,7 @@ to use the frameworks in xcode, open your target’s build settings and build ph
 |---|---|
 | sqlite | `DatabaseKit`, `SQLiteKit` and the system library `libsqlite3.tbd` |
 | postgresql | `DatabaseKit` and `PostgresKit` |
-| mcp | `MCPKit` and `ServerKitMCP` |
+| mcp | `ServerKitMCP`, and [MCPKit from objcpm](mcp.md#add-mcp-to-an-existing-app) |
 | views | `ViewKit` |
 | tests | `ServerKitTesting` and `DatabaseKit` |
 

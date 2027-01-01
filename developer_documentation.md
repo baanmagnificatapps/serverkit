@@ -51,7 +51,9 @@ Use `serverkit db:migrate` with sqlite or postgres for SQL migrations.
 ### Change modules in an existing app
 
 Run these commands from a generated project root. The SDK includes the
-`postgres`, `sqlite`, `viewkit` and `mcp` libraries, so adding them requires no downloads.
+`postgres`, `sqlite` and `viewkit` libraries, so adding them requires no downloads.
+The `mcp` module needs [objcpm](https://github.com/baanmagnificatapps/objcpm),
+which downloads MCPKit into the app.
 
 ```sh
 serverkit modules
@@ -65,7 +67,8 @@ serverkit test
 Starting with a core app, this leaves PostgresKit enabled. Both commands
 accept one or more module names. Repeating a name is harmless. An unknown
 name rejects the entire change. Use `serverkit add mcp` to link the HTTP MCP
-adapter. The local development MCP server works with any module selection.
+adapter and pin MCPKit in `objcpm.json` and `objcpm.lock`. Commit both files.
+Removing `mcp` leaves them in place. The local development MCP server works with any module selection.
 
 `serverkit modules` reads the project selection from `modules.cmake` without
 building the app. Add `--json` to get an object such as `{"modules":["postgres"]}`.
@@ -1845,8 +1848,9 @@ bounded exponential backoff and jitter. A service restart can interrupt connecti
 
 ## MCP Servers
 
-MCP support is split into two optional frameworks. `MCPKit` is a
-transport-independent MCP JSON-RPC core with no ServerKit dependency.
+MCP support is split into two optional libraries. `MCPKit` is a
+transport-independent MCP JSON-RPC core with no ServerKit dependency. Apps
+install it with objcpm. The SDK does not include it.
 `ServerKitMCP` exposes that core through a stateless Streamable HTTP endpoint.
 This release supports MCP protocol versions `2025-06-18` and `2025-03-26` and
 the initialize, ping, tools/list, tools/call, resources/list, and resources/read

@@ -110,21 +110,12 @@ endif()
 add_library(ServerKit::SKRuntime ALIAS SKRuntime)
 include(.objcpm/Packages.cmake)
 
-# Preserve the SDK's archive name and relocatable CMake interface. Consumers
-# of the installed SDK need neither objcpm's build tree nor another MCPKit.
-set(mcp_package "${PROJECT_SOURCE_DIR}/.objcpm/packages/MCPKit")
-set_target_properties(objcpm_pkg_MCPKit PROPERTIES
-  OUTPUT_NAME MCPKit EXPORT_NAME MCPKit
-  INTERFACE_INCLUDE_DIRECTORIES "$<BUILD_INTERFACE:${mcp_package}/include>;$<INSTALL_INTERFACE:include>"
-  INTERFACE_LINK_LIBRARIES "$<BUILD_INTERFACE:objcpm_runtime>;$<INSTALL_INTERFACE:SKRuntime>")
-add_library(ServerKit::MCPKit ALIAS objcpm_pkg_MCPKit)
-install(TARGETS objcpm_pkg_MCPKit EXPORT ServerKitTargets ARCHIVE DESTINATION lib)
-install(DIRECTORY "${mcp_package}/include/MCPKit" DESTINATION include)
-install(FILES "${mcp_package}/LICENSE" DESTINATION LICENSES RENAME MCPKit.txt)
+# The serverkit-dev tool links MCPKit, so its license ships with the SDK. The
+# library does not. Apps install their own copy with objcpm.
+install(FILES "${PROJECT_SOURCE_DIR}/.objcpm/packages/MCPKit/LICENSE" DESTINATION LICENSES RENAME MCPKit.txt)
 sk_library(ServerKit ServerKitHTTP ServerKitCore SKBridge)
 target_link_libraries(ServerKit PRIVATE ${CMAKE_DL_LIBS})
-sk_library(ServerKitMCP ServerKit
-  $<BUILD_INTERFACE:ObjCPM::MCPKit> $<INSTALL_INTERFACE:objcpm_pkg_MCPKit>)
+sk_library(ServerKitMCP ServerKit $<BUILD_INTERFACE:ObjCPM::MCPKit>)
 sk_library(ServerKitTesting ServerKit DatabaseKit)
 # The testing category has no ordinary symbol reference from the application.
 if(APPLE)
@@ -148,6 +139,9 @@ if(NOT APPLE)
   file(APPEND "${config}" "find_dependency(OpenSSL 3)\n")
 endif()
 file(APPEND "${config}" "include(\"\${CMAKE_CURRENT_LIST_DIR}/ServerKitTargets.cmake\")\n")
+# CMake resolves this name when an app links ServerKitMCP. An exported target
+# cannot refer to it directly because MCPKit is not part of the SDK.
+file(APPEND "${config}" "set_property(TARGET ServerKit::ServerKitMCP APPEND PROPERTY INTERFACE_LINK_LIBRARIES ObjCPM::MCPKit)\n")
 install(FILES "${config}" Deployment/Linux/ServerKitApp.cmake Deployment/Linux/ApplicationMain.m
   Deployment/Linux/TestApplication.m DESTINATION lib/cmake/ServerKit)
 install(EXPORT ServerKitTargets NAMESPACE ServerKit:: FILE ServerKitTargets.cmake DESTINATION lib/cmake/ServerKit)

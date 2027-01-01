@@ -18,8 +18,42 @@ fi
 cd "$work"
 python3 "$root/Tests/Portable/developer-tools.py" "$cli" "$version"
 python3 "$root/Tests/Portable/modules.py" "$cli"
+sdk="$work/moved sdk"
+# MCPKit belongs to the app. The SDK keeps only the adapter and the license.
+if find "$sdk/lib" "$sdk/include" -iname '*MCPKit*' | grep .; then exit 1; fi
+if grep -r 'ServerKit::MCPKit' "$sdk/lib/cmake"; then exit 1; fi
+test -s "$sdk/LICENSES/MCPKit.txt"
 "$cli" new AllModules --modules postgres,sqlite,mcp,viewkit
-(cd AllModules && "$cli" build && "$cli" test)
+(
+    cd AllModules
+    grep -Fq '"tag": "v0.5.1"' objcpm.json
+    grep -Fxq '.objcpm/' .gitignore
+    {
+        echo '#import <MCPKit/MCPKit.h>'
+        echo '#import <ServerKitMCP/ServerKitMCP.h>'
+        sed 's/return \[app run\];/[app registerRoutesFromBuilder:[[SKMCPHTTPAdapter alloc] initWithServer:[[MCPServer alloc] initWithName:@"test" version:@"1"]]]; &/' main.m
+    } > main.new
+    mv main.new main.m
+    "$cli" build
+    "$cli" test
+    "$cli" routes | grep -Eq '^POST +/mcp '
+    # A fresh checkout restores the locked package. Without the lock the error says what to run.
+    rm -rf .objcpm build
+    "$cli" build
+    rm -rf .objcpm build objcpm.json objcpm.lock
+    if "$cli" build > "$work/mcpkit.log" 2>&1 || ! grep -q 'serverkit add mcp' "$work/mcpkit.log"; then
+        cat "$work/mcpkit.log" >&2
+        exit 1
+    fi
+    "$cli" add mcp
+    "$cli" build
+)
+# The other modules must work on a machine without objcpm.
+if env PATH=/usr/bin:/bin bash -c '! command -v objcpm' >/dev/null; then
+    if env PATH=/usr/bin:/bin "$cli" new NoTool --modules mcp 2> "$work/tool.log"; then exit 1; fi
+    grep -q objcpm "$work/tool.log"
+    test ! -e NoTool
+fi
 # Command dispatch must work without a database, an open listener or production configuration.
 expect_usage() {
     local status=0
